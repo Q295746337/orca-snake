@@ -92,6 +92,66 @@ test('all buttons are type=button and the overlay is initially visible', () => {
   assert.match(overlayInner, /id=["']overlay-text["'][^>]*>[^<]+</, '#overlay-text should have initial copy');
 });
 
+test('start overlay exposes a native three-option difficulty radio group', () => {
+  const overlayStart = html.search(/<div\b[^>]*\bid=["']overlay["']/);
+  const controlsStart = html.indexOf('<div class="controls"');
+  assert.ok(overlayStart >= 0 && controlsStart > overlayStart, 'overlay should precede the controls');
+  const overlayMarkup = html.slice(overlayStart, controlsStart);
+
+  assert.match(overlayMarkup, /<fieldset\b[^>]*\bid=["']difficulty-picker["']/);
+  assert.match(overlayMarkup, /<legend\b[^>]*>[^<]*选择难度[^<]*<\/legend>/);
+
+  const radios = [...overlayMarkup.matchAll(/<input\b[^>]*\btype=["']radio["'][^>]*>/gi)].map(
+    (match) => match[0],
+  );
+  assert.equal(radios.length, 3, 'should provide exactly three difficulty radios');
+  assert.deepEqual(
+    radios.map((tag) => tag.match(/\bvalue=["']([^"']+)["']/)?.[1]).sort(),
+    ['easy', 'hard', 'standard'],
+  );
+  for (const tag of radios) {
+    assert.match(tag, /\bname=["']difficulty["']/, 'radios should share a native radio group');
+    assert.match(tag, /\bid=["']difficulty-(easy|standard|hard)["']/);
+    assert.doesNotMatch(tag, /\bdisabled\b|\btabindex=["']-1["']/);
+  }
+  const checked = radios.filter((tag) => /\bchecked\b/.test(tag));
+  assert.equal(checked.length, 1, 'standard should be the initial fallback selection');
+  assert.match(checked[0], /\bvalue=["']standard["']/);
+
+  const optionLabels = [
+    ...overlayMarkup.matchAll(
+      /<label\b[^>]*class=["'][^"']*\bdifficulty-option\b[^"']*["'][^>]*>([\s\S]*?)<\/label>/gi,
+    ),
+  ];
+  assert.equal(optionLabels.length, 3, 'each radio should be wrapped in a clickable label');
+  const visibleText = optionLabels
+    .map((match) => match[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+    .join(' ');
+  for (const label of ['轻松', '标准', '困难']) assert.match(visibleText, new RegExp(label));
+  assert.equal((visibleText.match(/\d+ms 起/g) ?? []).length, 3);
+});
+
+test('HUD and overlay expose the current difficulty readout', () => {
+  const hudStart = html.indexOf('<div class="hud"');
+  const boardStart = html.indexOf('<div class="board-frame"');
+  assert.ok(hudStart >= 0 && boardStart > hudStart, 'HUD should precede the board');
+  const hudMarkup = html.slice(hudStart, boardStart);
+  assert.match(hudMarkup, /id=["']hud-difficulty["'][^>]*>标准</);
+
+  const overlayStart = html.search(/<div\b[^>]*\bid=["']overlay["']/);
+  const controlsStart = html.indexOf('<div class="controls"');
+  const overlayMarkup = html.slice(overlayStart, controlsStart);
+  assert.match(overlayMarkup, /id=["']overlay-difficulty["'][^>]*>标准</);
+  assert.ok(
+    overlayMarkup.indexOf('id="overlay-difficulty"') > overlayMarkup.indexOf('id="overlay-text"'),
+    'overlay difficulty should accompany the settlement copy',
+  );
+  assert.ok(
+    overlayMarkup.indexOf('id="difficulty-picker"') > overlayMarkup.indexOf('id="overlay-difficulty"'),
+    'difficulty picker should follow the current-difficulty readout',
+  );
+});
+
 test('stylesheet and module entry use local paths, with the favicon as the only data: resource', () => {
   assert.match(
     html,
@@ -217,4 +277,32 @@ test('stylesheet provides interaction, status, typography, and responsive rules'
   assert.match(valueRule, /font-family\s*:\s*var\(--font-mono\)/, 'HUD numbers should use the monospace stack');
 
   assert.ok(occurrences(css, '{') === occurrences(css, '}'), 'CSS braces should be balanced');
+});
+
+test('difficulty selector has visible keyboard focus, selected, and narrow-screen styles', () => {
+  const inputRule = ruleBlock(css, '.difficulty-option input');
+  assert.ok(inputRule.length > 0, 'hidden radio input should have a dedicated rule');
+  assert.doesNotMatch(
+    inputRule,
+    /display\s*:\s*none/,
+    'radios must stay focusable through keyboard navigation',
+  );
+
+  const focusRule = ruleBlock(
+    css,
+    '.difficulty-option input:focus-visible + .difficulty-option__label',
+  );
+  assert.match(focusRule, /outline\s*:\s*2px\s+solid/, 'focused difficulty should show a visible outline');
+  assert.match(focusRule, /outline-offset\s*:/);
+  assert.match(focusRule, /box-shadow\s*:/);
+
+  assert.match(css, /\.difficulty-option input:checked \+ \.difficulty-option__label\b/);
+  assert.match(css, /\.difficulty-option:hover \.difficulty-option__label\b/);
+
+  const pickerRule = ruleBlock(css, '.difficulty-picker');
+  assert.match(pickerRule, /min-width\s*:\s*0/, 'picker should not force horizontal overflow');
+  const optionsRule = ruleBlock(css, '.difficulty-picker__options');
+  assert.match(optionsRule, /grid-template-columns\s*:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(css, /@media\s*\([^)]*max-width\s*:\s*480px[^)]*\)/);
+  assert.match(css, /\.difficulty-option__meta\s*\{[^}]*white-space\s*:\s*nowrap/);
 });
