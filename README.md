@@ -9,6 +9,7 @@
 - 20×20 网格；方向键 / WASD / 触屏滑动转向；空格开始、暂停、继续；`R` 重开。
 - 珊瑚光点 +10 分；每 5 个升一级；每吃一个加速 4ms（140ms → 最低 70ms）；撞墙或咬到自己结束；填满棋盘获胜。
 - 最高分与音效开关存入 `localStorage`，存储不可用时自动降级为内存值。
+- 结算页内置 `本地排行榜` Top 5：记录分数、等级、难度与 ISO 时间戳；同分早达成者在前，0 分不入榜，当前对局上榜时高亮显示。
 - Web Audio 合成短音（无外部音频文件），首次用户手势时解锁，失败静默。
 - Canvas 600×600 逻辑坐标渲染：深海渐变、细网格、渐变蛇身与眼睛、发光食物。
 - 深海玻璃拟态主题；≤640px 竖屏自适应；无外部字体、图片或 CDN，完全离线可玩。
@@ -23,16 +24,26 @@
 
 ```powershell
 npm start                  # http://127.0.0.1:4173（PORT 可覆盖端口）
-npm test                   # 41 个单元测试：引擎 20 / UI 12 / 页面结构 9
-npm run test:acceptance    # 12 个整体验收测试：规则、UI 工具、DOM 契约、静态服务器
-npm run test:all           # 全部 53 个测试
+npm test                   # 51 个单元测试：引擎 20 / UI 20 / 页面结构 11
+npm run test:acceptance    # 15 个整体验收测试：规则、UI 工具、排行榜、DOM 契约、静态服务器
+npm run test:all           # 全部 66 个测试
 ```
+
+## 本地排行榜
+
+- 结算展示：仅在 `over`（搁浅）或 `won`（深海霸主）结算覆盖层显示 `本地排行榜` Top 5，列为排名 / 分数 / 难度 / 日期（`YYYY-MM-DD`）；无记录时显示「还没有记录，完成一局后上榜」。当前对局进入前五时以高亮行和名次提示标出，未进前五、0 分或存储不可用时显示对应提示。难度显示为「简单 / 标准 / 困难」。
+- 记录时机：每局仅在首次到达 `over` 或 `won` 时记录一次；暂停、继续与重开不会产生重复记录。
+- 排序与容量：按 `score` 降序；同分按达成时间 `at` 升序（更早达成者在前，时间相同则保留更早写入者）；最多保留 5 条。
+- 0 分策略：`score === 0` 的对局不上榜（不写入、不显示），避免误开即撞墙的空局污染榜单。
+- 数据格式：`localStorage` key 为 `orca-snake:leaderboard`，值为 JSON 数组，每项为 `{ score, level, difficulty, at }`：`score` 为非负整数（按 0 分策略，实际入榜要求 `score > 0`）；`level` 为正整数；`difficulty` 为 `'easy' | 'standard' | 'hard'`，缺失或未知值归一化为 `'standard'`；`at` 为 `new Date().toISOString()` 生成的 ISO 8601 时间戳，界面日期取该字符串的 `YYYY-MM-DD` 部分。
+- 本地与隐私：排行榜只保存在当前浏览器的 `localStorage` 中，不会上传、同步或发送到任何服务器；清除站点数据会删除记录。损坏 JSON、非数组或非法字段会被安全过滤；存储不可用或读写抛出异常时静默降级为空榜单/不写入，不影响游戏进行。原有 `orca-snake:high-score` 最高分逻辑保持独立且行为不变。
 
 ## 架构
 
 | 文件 | 职责 |
 | --- | --- |
 | `src/engine.js` | 纯状态机引擎：`createGame` / `startGame` / `pauseGame` / `resumeGame` / `togglePause` / `setDirection` / `step`，可注入 `rng`，无 DOM 依赖 |
+| `src/leaderboard.js` | 纯本地排行榜逻辑：校验与归一化、排序/截断、安全读写 `localStorage`、每局一次记录器与时间/难度格式化 |
 | `src/ui.js` | 浏览器入口：rAF 主循环（delta ≤ 250ms）、键盘 / 触屏输入、Canvas 渲染、HUD 与覆盖层同步、最高分与音效持久化、Web Audio 音效 |
 | `index.html`、`src/style.css` | 页面结构、契约 id、深海主题、`data-status` 状态样式与响应式布局 |
 | `server.mjs` | 零依赖静态文件服务器（默认 `127.0.0.1:4173`） |

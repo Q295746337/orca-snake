@@ -82,6 +82,27 @@
           <div id="overlay" class="overlay" role="dialog" aria-labelledby="overlay-title" aria-describedby="overlay-text">
             <h2 id="overlay-title" class="overlay__title">准备下潜</h2>
             <p id="overlay-text" class="overlay__text">方向键、WASD 或触屏滑动控制方向，按空格或点击「开始游戏」潜入深海。</p>
+            <section id="leaderboard" class="leaderboard" aria-labelledby="leaderboard-title" hidden>
+              <div class="leaderboard__heading">
+                <h3 id="leaderboard-title" class="leaderboard__title">本地排行榜</h3>
+                <span class="leaderboard__tag" aria-hidden="true">TOP 5</span>
+              </div>
+              <p id="leaderboard-empty" class="leaderboard__empty">还没有记录，完成一局后上榜</p>
+              <div id="leaderboard-table" class="leaderboard__table-wrap" hidden>
+                <table class="leaderboard__table" aria-label="本地排行榜前五名">
+                  <thead>
+                    <tr>
+                      <th scope="col">排名</th>
+                      <th scope="col">分数</th>
+                      <th scope="col">难度</th>
+                      <th scope="col">日期</th>
+                    </tr>
+                  </thead>
+                  <tbody id="leaderboard-rows"></tbody>
+                </table>
+              </div>
+              <p id="leaderboard-note" class="leaderboard__note" aria-live="polite" hidden></p>
+            </section>
           </div>
         </div>
       </div>

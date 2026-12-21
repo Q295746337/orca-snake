@@ -9,6 +9,14 @@ import {
   GRID_COLS,
   GRID_ROWS,
 } from './engine.js';
+import {
+  LEADERBOARD_EMPTY_TEXT,
+  formatDifficultyLabel,
+  formatLeaderboardDate,
+  normalizeLeaderboard,
+  readLeaderboard,
+  createLeaderboardRecorder,
+} from './leaderboard.js';
 
 const HIGH_SCORE_KEY = 'orca-snake:high-score';
 const SOUND_KEY = 'orca-snake:sound';
@@ -137,6 +145,98 @@ export function writeHighScore(storage, value) {
     return normalized;
   }
   return normalized;
+}
+
+function normalizeResultScore(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return 0;
+  return Math.floor(value);
+}
+
+export function buildLeaderboardView(entries, current = null) {
+  const normalized = normalizeLeaderboard(entries);
+  const currentRank =
+    current && Number.isInteger(current.rank) && current.rank >= 1 && current.rank <= normalized.length
+      ? current.rank
+      : null;
+  const score = current ? normalizeResultScore(current.score) : 0;
+  let note = '';
+
+  if (current && typeof current === 'object') {
+    if (current.status === 'omitted') {
+      note = `本局 ${score} 分，未计入排行榜`;
+    } else if (current.status === 'unavailable') {
+      note = `本局 ${score} 分，本地存储不可用，未保存`;
+    } else if (currentRank !== null) {
+      note = `本局 ${score} 分，第 ${currentRank} 名`;
+    } else if (current.status === 'recorded') {
+      note = `本局 ${score} 分，未进入前五`;
+    }
+  }
+
+  return {
+    empty: normalized.length === 0,
+    emptyText: LEADERBOARD_EMPTY_TEXT,
+    rows: normalized.map((entry, index) => ({
+      rank: index + 1,
+      score: String(entry.score),
+      difficulty: entry.difficulty,
+      difficultyLabel: formatDifficultyLabel(entry.difficulty),
+      date: formatLeaderboardDate(entry.at),
+      current: currentRank === index + 1,
+    })),
+    note,
+  };
+}
+
+export function renderLeaderboardView(doc, elements, entries, current = null) {
+  const view = buildLeaderboardView(entries, current);
+  if (!elements || typeof elements !== 'object') return view;
+
+  if (elements.empty) {
+    elements.empty.hidden = !view.empty;
+    elements.empty.textContent = view.emptyText;
+  }
+  if (elements.table) elements.table.hidden = view.empty;
+  if (elements.note) {
+    elements.note.hidden = !view.note;
+    elements.note.textContent = view.note;
+  }
+  if (elements.body && doc && typeof doc.createElement === 'function') {
+    const rowNodes = view.rows.map((row) => {
+      const tr = doc.createElement('tr');
+      tr.className = row.current ? 'leaderboard__row leaderboard__row--current' : 'leaderboard__row';
+      if (row.current) {
+        if (tr.dataset) tr.dataset.current = 'true';
+        if (typeof tr.setAttribute === 'function') tr.setAttribute('aria-current', 'true');
+      }
+
+      const cells = [
+        ['leaderboard__rank', String(row.rank)],
+        ['leaderboard__score', row.score],
+        ['leaderboard__difficulty', row.difficultyLabel, row.difficulty],
+        ['leaderboard__date', row.date],
+      ];
+      for (const [className, text, difficulty] of cells) {
+        const td = doc.createElement('td');
+        td.className = className;
+        if (difficulty && td.dataset) td.dataset.difficulty = difficulty;
+        td.textContent = text;
+        tr.appendChild(td);
+      }
+      return tr;
+    });
+
+    if (typeof elements.body.replaceChildren === 'function') {
+      elements.body.replaceChildren(...rowNodes);
+    } else {
+      elements.body.textContent = '';
+      for (const rowNode of rowNodes) {
+        if (typeof elements.body.appendChild === 'function') elements.body.appendChild(rowNode);
+      }
+    }
+  }
+
+  return view;
 }
 
 function playTone(context, options) {
@@ -461,14 +561,28 @@ function initUI() {
   const btnStart = doc.getElementById('btn-start');
   const btnRestart = doc.getElementById('btn-restart');
   const btnSound = doc.getElementById('btn-sound');
+  const leaderboardEl = doc.getElementById('leaderboard');
+  const leaderboardEmptyEl = doc.getElementById('leaderboard-empty');
+  const leaderboardTableEl = doc.getElementById('leaderboard-table');
+  const leaderboardRowsEl = doc.getElementById('leaderboard-rows');
+  const leaderboardNoteEl = doc.getElementById('leaderboard-note');
 
   const storage = safeBrowserStorage();
   const sound = createSoundController(storage);
+  const leaderboardRecorder = createLeaderboardRecorder(storage);
   let state = createGame();
   let highScore = readHighScore(storage);
+  let leaderboardEntries = readLeaderboard(storage);
+  let settlementResult = null;
+  let settlementRecorded = false;
   let accumulator = 0;
   let lastTimestamp = null;
   let swipeStart = null;
+
+  function resetSettlement() {
+    settlementResult = null;
+    settlementRecorded = false;
+  }
 
   function overlayCopy(current) {
     if (current.status === 'over') {
@@ -495,6 +609,25 @@ function initUI() {
     setText(highScoreEl, String(highScore));
     setText(levelEl, String(state.level));
     setText(btnStart, START_BUTTON_LABELS[state.status] || START_BUTTON_LABELS.idle);
+
+    const isSettlement = state.status === 'over' || state.status === 'won';
+    if (isSettlement && !settlementRecorded) {
+      settlementRecorded = true;
+      settlementResult = leaderboardRecorder.record(state);
+      leaderboardEntries = settlementResult.entries;
+      renderLeaderboardView(
+        doc,
+        {
+          empty: leaderboardEmptyEl,
+          table: leaderboardTableEl,
+          body: leaderboardRowsEl,
+          note: leaderboardNoteEl,
+        },
+        leaderboardEntries,
+        settlementResult,
+      );
+    }
+    if (leaderboardEl) leaderboardEl.hidden = !isSettlement;
 
     if (overlayEl) overlayEl.hidden = state.status === 'running';
     const copy = overlayCopy(state);
@@ -532,6 +665,7 @@ function initUI() {
       resumeGame(state);
     } else {
       state = createGame();
+      resetSettlement();
       startGame(state);
     }
     accumulator = 0;
@@ -542,6 +676,7 @@ function initUI() {
 
   function restartGame() {
     state = createGame();
+    resetSettlement();
     startGame(state);
     accumulator = 0;
     lastTimestamp = null;

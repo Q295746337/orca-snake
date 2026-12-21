@@ -10,6 +10,7 @@ const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
 const engine = await import('../src/engine.js');
 const ui = await import('../src/ui.js');
+const leaderboard = await import('../src/leaderboard.js');
 
 function rasterFreeCells(state) {
   const occupied = new Set([
@@ -241,6 +242,165 @@ test('ui helpers map keys and persist high scores and sound safely', () => {
   const brokenSound = ui.createSoundController(null);
   brokenSound.playFood();
   brokenSound.playOver();
+});
+
+test('local leaderboard records Top 5 once with tie ordering and zero omission', () => {
+  assert.equal(leaderboard.LEADERBOARD_KEY, 'orca-snake:leaderboard');
+  assert.equal(leaderboard.LEADERBOARD_LIMIT, 5);
+
+  const memory = new Map([['orca-snake:high-score', '555']]);
+  const storage = {
+    getItem: (key) => (memory.has(key) ? memory.get(key) : null),
+    setItem: (key, value) => memory.set(key, String(value)),
+  };
+  const timestamps = [
+    '2026-12-21T08:00:00.000Z',
+    '2026-12-21T08:01:00.000Z',
+    '2026-12-21T08:02:00.000Z',
+    '2026-12-21T08:03:00.000Z',
+    '2026-12-21T08:04:00.000Z',
+    '2026-12-21T08:05:00.000Z',
+  ];
+  let timeIndex = 0;
+  const recorder = leaderboard.createLeaderboardRecorder(storage, {
+    now: () => new Date(timestamps[timeIndex++]),
+  });
+
+  const activeGame = { status: 'running', score: 20, level: 1, difficulty: 'easy' };
+  assert.equal(recorder.record(activeGame).status, 'not-terminal');
+  activeGame.status = 'paused';
+  assert.equal(recorder.record(activeGame).status, 'not-terminal');
+  activeGame.status = 'running';
+  assert.equal(recorder.record(activeGame).status, 'not-terminal');
+  assert.equal(memory.has('orca-snake:leaderboard'), false);
+
+  const firstGame = { status: 'over', score: 60, level: 2 };
+  assert.equal(recorder.record(firstGame).status, 'recorded');
+  assert.equal(recorder.record(firstGame).status, 'duplicate');
+  firstGame.status = 'won';
+  assert.equal(recorder.record(firstGame).status, 'duplicate');
+
+  recorder.record({ status: 'won', score: 80, level: 3, difficulty: 'hard' });
+  recorder.record({ status: 'over', score: 60, level: 2, difficulty: 'easy' });
+  recorder.record({ status: 'over', score: 90, level: 4, difficulty: 'unknown' });
+  recorder.record({ status: 'over', score: 10, level: 1, difficulty: 'easy' });
+  recorder.record({ status: 'over', score: 20, level: 2, difficulty: 'standard' });
+
+  const zeroResult = recorder.record({ status: 'over', score: 0, level: 1 });
+  assert.equal(zeroResult.status, 'omitted');
+
+  const stored = leaderboard.readLeaderboard(storage);
+  assert.deepEqual(
+    stored.map((entry) => [entry.score, entry.level, entry.difficulty, entry.at]),
+    [
+      [90, 4, 'standard', '2026-12-21T08:03:00.000Z'],
+      [80, 3, 'hard', '2026-12-21T08:01:00.000Z'],
+      [60, 2, 'standard', '2026-12-21T08:00:00.000Z'],
+      [60, 2, 'easy', '2026-12-21T08:02:00.000Z'],
+      [20, 2, 'standard', '2026-12-21T08:05:00.000Z'],
+    ],
+  );
+  assert.equal(stored.length, 5);
+  assert.deepEqual(JSON.parse(memory.get('orca-snake:leaderboard')), stored);
+  assert.equal(memory.get('orca-snake:high-score'), '555');
+
+  const view = ui.buildLeaderboardView(stored);
+  assert.equal(view.empty, false);
+  assert.deepEqual(
+    view.rows.map((row) => [row.rank, row.score, row.difficultyLabel, row.date]),
+    [
+      [1, '90', '标准', '2026-12-21'],
+      [2, '80', '困难', '2026-12-21'],
+      [3, '60', '标准', '2026-12-21'],
+      [4, '60', '简单', '2026-12-21'],
+      [5, '20', '标准', '2026-12-21'],
+    ],
+  );
+});
+
+test('local leaderboard tolerates malformed, invalid, and unavailable storage', () => {
+  for (const raw of ['{', '{"score":10}', 'null', '42', '"text"', '']) {
+    const storage = {
+      getItem: () => raw,
+      setItem() {},
+    };
+    assert.deepEqual(leaderboard.readLeaderboard(storage), []);
+  }
+
+  const mixedStorage = {
+    getItem: () =>
+      JSON.stringify([
+        { score: 40, level: 2, difficulty: 'easy', at: '2026-12-20T08:00:00.000Z' },
+        { score: 0, level: 1, difficulty: 'standard', at: '2026-12-20T08:00:00.000Z' },
+        { score: -5, level: 1, difficulty: 'standard', at: '2026-12-20T08:00:00.000Z' },
+        { score: '20', level: 1, difficulty: 'standard', at: '2026-12-20T08:00:00.000Z' },
+        { score: 20, level: 0, difficulty: 'standard', at: '2026-12-20T08:00:00.000Z' },
+        { score: 20, level: 1, difficulty: 'standard', at: 'bad-date' },
+        { score: 80, level: 3, difficulty: 'hard', at: '2026-12-21T08:00:00.000Z' },
+        { score: 30, level: 1, at: '2026-12-19T08:00:00.000Z' },
+      ]),
+    setItem() {},
+  };
+  assert.deepEqual(leaderboard.readLeaderboard(mixedStorage), [
+    { score: 80, level: 3, difficulty: 'hard', at: '2026-12-21T08:00:00.000Z' },
+    { score: 40, level: 2, difficulty: 'easy', at: '2026-12-20T08:00:00.000Z' },
+    { score: 30, level: 1, difficulty: 'standard', at: '2026-12-19T08:00:00.000Z' },
+  ]);
+
+  const throwingStorage = {
+    getItem() {
+      throw new Error('blocked read');
+    },
+    setItem() {
+      throw new Error('blocked write');
+    },
+  };
+  assert.deepEqual(leaderboard.readLeaderboard(throwingStorage), []);
+  assert.doesNotThrow(() =>
+    leaderboard.writeLeaderboard(throwingStorage, [
+      { score: 10, level: 1, difficulty: 'easy', at: '2026-12-21T08:00:00.000Z' },
+    ]),
+  );
+  assert.deepEqual(leaderboard.readLeaderboard(null), []);
+  assert.doesNotThrow(() =>
+    leaderboard.writeLeaderboard(null, [
+      { score: 10, level: 1, difficulty: 'easy', at: '2026-12-21T08:00:00.000Z' },
+    ]),
+  );
+
+  const unavailableRecorder = leaderboard.createLeaderboardRecorder(throwingStorage, {
+    now: () => new Date('2026-12-21T08:00:00.000Z'),
+  });
+  const unavailable = unavailableRecorder.record({
+    status: 'over',
+    score: 15,
+    level: 1,
+    difficulty: 'easy',
+  });
+  assert.equal(unavailable.status, 'unavailable');
+  assert.deepEqual(unavailable.entries, []);
+});
+
+test('index.html exposes the leaderboard settlement container', async () => {
+  const html = await readFile(resolve(ROOT, 'index.html'), 'utf8');
+  for (const id of [
+    'leaderboard',
+    'leaderboard-title',
+    'leaderboard-table',
+    'leaderboard-rows',
+    'leaderboard-empty',
+    'leaderboard-note',
+  ]) {
+    const matches = html.match(new RegExp(`id=["']${id}["']`, 'g')) ?? [];
+    assert.equal(matches.length, 1, `#${id} should appear exactly once`);
+  }
+  assert.match(html, /<section[^>]*id=["']leaderboard["'][^>]*hidden/);
+  assert.match(html, /本地排行榜/);
+  assert.match(html, />TOP 5</);
+  assert.match(html, /还没有记录，完成一局后上榜/);
+  for (const heading of ['排名', '分数', '难度', '日期']) {
+    assert.match(html, new RegExp(`<th[^>]*>${heading}</th>`));
+  }
 });
 
 test('index.html carries every contracted hook exactly once', async () => {
