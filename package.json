@@ -6,8 +6,9 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test test/",
-    "test:acceptance": "node --test acceptance/"
+    "test": "node --test \"test/*.test.mjs\"",
+    "test:acceptance": "node --test \"acceptance/*.test.mjs\"",
+    "test:all": "node --test"
   },
   "engines": {
     "node": ">=20"

@@ -111,8 +111,8 @@ test('hitting a wall ends the game without moving the snake', () => {
 
 test('eating grows the snake, scores, and speeds up', () => {
   const state = engine.createGame({ rng: () => 0 });
-  state.food = { x: 11, y: 10 };
   state.rng = rngForCell(state, 11, 10);
+  state.food = { x: 11, y: 10 };
   engine.startGame(state);
   engine.step(state);
   assert.equal(state.status, 'running');
