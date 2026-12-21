@@ -92,7 +92,7 @@ test('all buttons are type=button and the overlay is initially visible', () => {
   assert.match(overlayInner, /id=["']overlay-text["'][^>]*>[^<]+</, '#overlay-text should have initial copy');
 });
 
-test('stylesheet and module entry are linked with relative paths only', () => {
+test('stylesheet and module entry use local paths, with the favicon as the only data: resource', () => {
   assert.match(
     html,
     /<link[^>]*\brel=["']stylesheet["'][^>]*\bhref=["']\.\/src\/style\.css["'][^>]*>/i,
@@ -111,11 +111,41 @@ test('stylesheet and module entry are linked with relative paths only', () => {
   assert.ok(scriptIndex < html.lastIndexOf('</body>'), 'script should sit before the closing body tag');
 
   const resourceAttributes = [...html.matchAll(/\b(?:href|src)=["']([^"']+)["']/gi)].map((match) => match[1]);
+  const nonDataResources = resourceAttributes.filter((value) => !value.startsWith('data:'));
   assert.deepEqual(
-    [...new Set(resourceAttributes)].sort(),
+    [...new Set(nonDataResources)].sort(),
     ['./src/style.css', './src/ui.js'],
-    'only the local stylesheet and module entry may be referenced',
+    'only the local stylesheet and module entry may be referenced as external resources',
   );
+  const dataResources = resourceAttributes.filter((value) => value.startsWith('data:'));
+  assert.equal(dataResources.length, 1, 'the inline favicon should be the only data: resource');
+  assert.match(dataResources[0], /^data:image\/svg\+xml;base64,/, 'data: resources must be base64-encoded SVG');
+});
+
+test('favicon is an inline base64 SVG data URI inside the head', () => {
+  const iconLinks = [...html.matchAll(/<link\b[^>]*\brel=["']icon["'][^>]*>/gi)].map((match) => match[0]);
+  assert.equal(iconLinks.length, 1, 'should declare exactly one rel="icon" link');
+
+  const iconTag = iconLinks[0];
+  assert.match(iconTag, /\btype=["']image\/svg\+xml["']/, 'favicon should declare type image/svg+xml');
+
+  const href = iconTag.match(/\bhref=["']([^"']+)["']/)?.[1] ?? '';
+  assert.ok(href.startsWith('data:'), 'favicon href should be a data: URI');
+  assert.match(href, /^data:image\/svg\+xml;base64,/, 'favicon should be base64-encoded so no literal URL appears in HTML');
+  assert.doesNotMatch(href, /https?:\/\//i, 'favicon data URI must not contain a literal remote URL');
+
+  const headStart = html.indexOf('<head>');
+  const headEnd = html.indexOf('</head>');
+  const iconIndex = html.indexOf(iconTag);
+  assert.ok(iconIndex > headStart && iconIndex < headEnd, 'favicon link should live inside head');
+
+  const base64 = href.slice('data:image/svg+xml;base64,'.length);
+  assert.match(base64, /^[A-Za-z0-9+/]+={0,2}$/, 'favicon payload should be valid base64');
+  const svg = Buffer.from(base64, 'base64').toString('utf8');
+  assert.match(svg, /^<svg\b[^>]*\bviewBox="0 0 64 64"/, 'decoded favicon should be a 64x64 SVG');
+  assert.match(svg, /<\/svg>\s*$/, 'decoded favicon SVG should be complete');
+  assert.doesNotMatch(svg, /<script\b/i, 'favicon SVG should not contain scripts');
+  assert.doesNotMatch(svg, /<image\b|\bhref=/i, 'favicon SVG should not reference external resources');
 });
 
 test('there are no inline scripts, event handlers, or remote resources', () => {
