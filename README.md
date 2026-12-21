@@ -23,9 +23,9 @@
 
 ```powershell
 npm start                  # http://127.0.0.1:4173（PORT 可覆盖端口）
-npm test                   # 38 个单元测试：引擎 20 / UI 10 / 页面结构 8
+npm test                   # 41 个单元测试：引擎 20 / UI 12 / 页面结构 9
 npm run test:acceptance    # 12 个整体验收测试：规则、UI 工具、DOM 契约、静态服务器
-npm run test:all           # 全部测试
+npm run test:all           # 全部 53 个测试
 ```
 
 ## 架构
@@ -56,5 +56,6 @@ npm run test:all           # 全部测试
 2. **并行开工**：一条命令通过 `orca orchestration worker-start` 同时启动三名 worker（`--worktree new-child --agent codex --model toguide/deepseek-flash --effort persistent`），每棵子工作树只拥有互不重叠的文件。
 3. **Worker 回报**：各自在分支上提交并通过 `worker_done` 汇报；其中两位还主动指出父工作树验收夹具的两处错误（小棋盘 rng、音效持久化断言），父工作树修正后合入。
 4. **集成验收**：父工作树 cherry-pick 三个分支，跑通 38 个单元测试与 12 个验收测试，并在 Orca 内嵌浏览器中完成实测。
+5. **独立复核与 follow-up**：第四棵子工作树 `snake-review` 只读复核，报出 2 个 P2（全局空格劫持聚焦按钮、静态服务器未屏蔽 `.git` 等点文件）与 2 个 P3（缺 favicon、路径穿越用例不真实），无阻断问题。父工作树用 `orca orchestration send --to dispatch:<id>` 向原 `snake-ui` / `snake-shell` worker 发 follow-up，在各自原分支修复（`d91e2f4`、`2d0ec81`）；父工作树修复 `server.mjs` 点文件与路径穿越并加强验收测试（`cf48e8d`），再全部 cherry-pick 回 `main`。
 
-浏览器实测覆盖：初始 / 运行 / 暂停 / 撞墙结算状态，真实点击「开始游戏」与真实空格键恢复，方向键转向，音效开关 `'on'/'off'` 持久化，最高分读取，390×844 移动端布局（无横向溢出，画布 340×340），控制台零错误。
+浏览器实测覆盖：初始 / 运行 / 暂停 / 撞墙结算状态，真实点击「开始游戏」与真实空格键恢复，方向键转向，聚焦按钮按空格只激活该按钮，音效开关 `'on'/'off'` 持久化，最高分读取，内联 favicon 无 `/favicon.ico` 请求，390×844 移动端布局（无横向溢出，画布 340×340），控制台零错误。
