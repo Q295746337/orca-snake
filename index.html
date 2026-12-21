@@ -113,6 +113,27 @@
                 </label>
               </div>
             </fieldset>
+            <section id="leaderboard" class="leaderboard" aria-labelledby="leaderboard-title" hidden>
+              <div class="leaderboard__heading">
+                <h3 id="leaderboard-title" class="leaderboard__title">本地排行榜</h3>
+                <span class="leaderboard__tag" aria-hidden="true">TOP 5</span>
+              </div>
+              <p id="leaderboard-empty" class="leaderboard__empty">还没有记录，完成一局后上榜</p>
+              <div id="leaderboard-table" class="leaderboard__table-wrap" hidden>
+                <table class="leaderboard__table" aria-label="本地排行榜前五名">
+                  <thead>
+                    <tr>
+                      <th scope="col">排名</th>
+                      <th scope="col">分数</th>
+                      <th scope="col">难度</th>
+                      <th scope="col">日期</th>
+                    </tr>
+                  </thead>
+                  <tbody id="leaderboard-rows"></tbody>
+                </table>
+              </div>
+              <p id="leaderboard-note" class="leaderboard__note" aria-live="polite" hidden></p>
+            </section>
           </div>
         </div>
       </div>

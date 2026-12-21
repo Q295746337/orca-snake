@@ -152,6 +152,51 @@ test('HUD and overlay expose the current difficulty readout', () => {
   );
 });
 
+test('overlay includes the local leaderboard Top 5 container and empty state', () => {
+  for (const id of [
+    'leaderboard',
+    'leaderboard-title',
+    'leaderboard-table',
+    'leaderboard-rows',
+    'leaderboard-empty',
+    'leaderboard-note',
+  ]) {
+    const matches = html.match(new RegExp(`\\bid=["']${escapeRegExp(id)}["']`, 'g')) ?? [];
+    assert.equal(matches.length, 1, `#${id} should appear exactly once`);
+  }
+
+  const leaderboardTag =
+    html.match(/<section\b[^>]*\bid=["']leaderboard["'][^>]*>/i)?.[0] ?? '';
+  assert.ok(leaderboardTag, 'leaderboard should be a section');
+  assert.match(leaderboardTag, /\bhidden\b/, 'leaderboard should start hidden outside settlement');
+  assert.match(leaderboardTag, /\baria-labelledby=["']leaderboard-title["']/);
+
+  const overlayIndex = html.search(/<div\b[^>]*\bid=["']overlay["']/i);
+  const leaderboardIndex = html.search(/<section\b[^>]*\bid=["']leaderboard["']/i);
+  const controlsIndex = html.search(/<div\b[^>]*\bclass=["'][^"']*controls[^"']*["']/i);
+  assert.ok(overlayIndex >= 0, 'overlay should exist');
+  assert.ok(
+    leaderboardIndex > overlayIndex && leaderboardIndex < controlsIndex,
+    'leaderboard should live inside the overlay before the controls',
+  );
+
+  assert.match(html, /id=["']leaderboard-title["'][^>]*>本地排行榜</);
+  assert.match(html, />TOP 5</);
+  assert.match(html, /id=["']leaderboard-empty["'][^>]*>还没有记录，完成一局后上榜</);
+  for (const heading of ['排名', '分数', '难度', '日期']) {
+    assert.match(html, new RegExp(`<th[^>]*>${heading}</th>`), `should have ${heading} column`);
+  }
+  assert.match(html, /<tbody\b[^>]*\bid=["']leaderboard-rows["']/);
+
+  const leaderboardEnd = html.indexOf('</section>', leaderboardIndex);
+  const leaderboardHtml = html.slice(leaderboardIndex, leaderboardEnd);
+  assert.doesNotMatch(
+    leaderboardHtml,
+    /<(?:button|a|input|select|textarea)\b/i,
+    'leaderboard should not add interactive elements or alter keyboard behavior',
+  );
+});
+
 test('stylesheet and module entry use local paths, with the favicon as the only data: resource', () => {
   assert.match(
     html,
@@ -305,4 +350,41 @@ test('difficulty selector has visible keyboard focus, selected, and narrow-scree
   assert.match(optionsRule, /grid-template-columns\s*:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(css, /@media\s*\([^)]*max-width\s*:\s*480px[^)]*\)/);
   assert.match(css, /\.difficulty-option__meta\s*\{[^}]*white-space\s*:\s*nowrap/);
+});
+
+test('leaderboard styles match the theme, highlight current results, and stay responsive', () => {
+  const leaderboardRule = ruleBlock(css, '.leaderboard');
+  assert.ok(leaderboardRule.length > 0, '.leaderboard should have a dedicated rule');
+  assert.match(leaderboardRule, /max-width\s*:\s*100%/);
+  assert.match(leaderboardRule, /overflow\s*:\s*hidden/);
+  assert.match(leaderboardRule, /border-radius\s*:/);
+  assert.match(leaderboardRule, /linear-gradient/);
+
+  const tableRule = ruleBlock(css, '.leaderboard__table');
+  assert.match(tableRule, /width\s*:\s*100%/);
+  assert.match(tableRule, /table-layout\s*:\s*fixed/);
+
+  assert.match(css, /\.leaderboard__row--current\b/);
+  assert.match(css, /\.leaderboard__row--current td\b/);
+  assert.match(css, /\.leaderboard__empty\b/);
+  assert.match(css, /\.leaderboard__date\b/);
+  assert.match(
+    ruleBlock(css, '.leaderboard__score'),
+    /font-family\s*:\s*var\(--font-mono\)/,
+    'leaderboard scores should use the monospace stack',
+  );
+  assert.match(css, /\.leaderboard__difficulty\[data-difficulty="easy"\]/);
+  assert.match(css, /\.leaderboard__difficulty\[data-difficulty="standard"\]/);
+  assert.match(css, /\.leaderboard__difficulty\[data-difficulty="hard"\]/);
+  assert.match(css, /#app\[data-status="over"\] \.leaderboard\b/);
+  assert.match(css, /#app\[data-status="won"\] \.leaderboard\b/);
+
+  const mobileStart = css.search(/@media\s*\(max-width\s*:\s*640px\)/);
+  assert.ok(mobileStart >= 0, 'should include a ≤640px media query');
+  const nextMedia = css.indexOf('@media', mobileStart + 1);
+  const mobileLeaderboard = css.indexOf('.leaderboard {', mobileStart);
+  assert.ok(
+    mobileLeaderboard > mobileStart && mobileLeaderboard < nextMedia,
+    '≤640px media query should tune the leaderboard layout',
+  );
 });
