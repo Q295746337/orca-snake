@@ -33,6 +33,10 @@ function rngForCell(state, x, y) {
   return () => (index + 0.5) / cells.length;
 }
 
+function localDateIso(year, month, day, hour, minute = 0) {
+  return new Date(year, month - 1, day, hour, minute, 0, 0).toISOString();
+}
+
 test('engine exports the contracted API', () => {
   for (const name of [
     'createGame',
@@ -348,12 +352,12 @@ test('local leaderboard records Top 5 once with tie ordering and zero omission',
     setItem: (key, value) => memory.set(key, String(value)),
   };
   const timestamps = [
-    '2026-12-21T08:00:00.000Z',
-    '2026-12-21T08:01:00.000Z',
-    '2026-12-21T08:02:00.000Z',
-    '2026-12-21T08:03:00.000Z',
-    '2026-12-21T08:04:00.000Z',
-    '2026-12-21T08:05:00.000Z',
+    localDateIso(2026, 12, 21, 12, 0),
+    localDateIso(2026, 12, 21, 12, 1),
+    localDateIso(2026, 12, 21, 12, 2),
+    localDateIso(2026, 12, 21, 12, 3),
+    localDateIso(2026, 12, 21, 12, 4),
+    localDateIso(2026, 12, 21, 12, 5),
   ];
   let timeIndex = 0;
   const recorder = leaderboard.createLeaderboardRecorder(storage, {
@@ -387,11 +391,11 @@ test('local leaderboard records Top 5 once with tie ordering and zero omission',
   assert.deepEqual(
     stored.map((entry) => [entry.score, entry.level, entry.difficulty, entry.at]),
     [
-      [90, 4, 'standard', '2026-12-21T08:03:00.000Z'],
-      [80, 3, 'hard', '2026-12-21T08:01:00.000Z'],
-      [60, 2, 'standard', '2026-12-21T08:00:00.000Z'],
-      [60, 2, 'easy', '2026-12-21T08:02:00.000Z'],
-      [20, 2, 'standard', '2026-12-21T08:05:00.000Z'],
+      [90, 4, 'standard', timestamps[3]],
+      [80, 3, 'hard', timestamps[1]],
+      [60, 2, 'standard', timestamps[0]],
+      [60, 2, 'easy', timestamps[2]],
+      [20, 2, 'standard', timestamps[5]],
     ],
   );
   assert.equal(stored.length, 5);

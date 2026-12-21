@@ -716,7 +716,6 @@ test('leaderboard validates fields, normalizes difficulty, and omits zero scores
   ]) {
     assert.equal(isValidIsoTimestamp(invalid), false);
   }
-  assert.equal(formatLeaderboardDate('2026-12-21T16:00:00+08:00'), '2026-12-21');
   assert.equal(formatLeaderboardDate(localDateIso(2026, 12, 21)), '2026-12-21');
   assert.equal(formatLeaderboardDate('bad'), '');
 
@@ -769,17 +768,32 @@ test('leaderboard validates fields, normalizes difficulty, and omits zero scores
 
 test('leaderboard date formatting uses the local calendar date across UTC day boundaries', () => {
   const moduleUrl = new URL('../src/leaderboard.js', import.meta.url).href;
-  const source = `import { formatLeaderboardDate } from ${JSON.stringify(
-    moduleUrl,
-  )}; process.stdout.write(formatLeaderboardDate('2026-12-20T16:30:00.000Z'));`;
-  const result = spawnSync(process.execPath, ['--input-type=module', '--eval', source], {
-    env: { ...process.env, TZ: 'Asia/Shanghai' },
-    encoding: 'utf8',
-  });
+  const cases = [
+    {
+      timezone: 'Asia/Shanghai',
+      timestamp: '2026-12-20T16:30:00.000Z',
+      expected: '2026-12-21',
+    },
+    {
+      timezone: 'Pacific/Honolulu',
+      timestamp: '2026-12-21T16:00:00+08:00',
+      expected: '2026-12-20',
+    },
+  ];
 
-  assert.equal(result.error, undefined);
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout, '2026-12-21');
+  for (const scenario of cases) {
+    const source = `import { formatLeaderboardDate } from ${JSON.stringify(
+      moduleUrl,
+    )}; process.stdout.write(formatLeaderboardDate(${JSON.stringify(scenario.timestamp)}));`;
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', source], {
+      env: { ...process.env, TZ: scenario.timezone },
+      encoding: 'utf8',
+    });
+
+    assert.equal(result.error, undefined, scenario.timezone);
+    assert.equal(result.status, 0, `${scenario.timezone}: ${result.stderr}`);
+    assert.equal(result.stdout, scenario.expected, scenario.timezone);
+  }
 });
 
 test('leaderboard sorts by score, breaks ties by earlier achieved, and keeps five', () => {
