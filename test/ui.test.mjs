@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   mapKeyToDirection,
+  isInteractiveTarget,
   readHighScore,
   writeHighScore,
   createSoundController,
@@ -20,6 +21,14 @@ function createMemoryStorage(initial = {}) {
     },
     setItem(key, value) {
       data.set(key, String(value));
+    },
+  };
+}
+
+function createClosestTarget(tokens) {
+  return {
+    closest(selector) {
+      return tokens.some((token) => selector.includes(token)) ? { matched: true } : null;
     },
   };
 }
@@ -44,9 +53,54 @@ function withGlobalAudioContext(value, run) {
 test('ui module imports in Node without mounting a DOM', () => {
   assert.equal(typeof globalThis.document, 'undefined');
   assert.equal(typeof mapKeyToDirection, 'function');
+  assert.equal(typeof isInteractiveTarget, 'function');
   assert.equal(typeof readHighScore, 'function');
   assert.equal(typeof writeHighScore, 'function');
   assert.equal(typeof createSoundController, 'function');
+});
+
+test('isInteractiveTarget recognizes interactive controls through closest', () => {
+  const interactiveControls = [
+    'button',
+    'a[href]',
+    'input',
+    'select',
+    'textarea',
+    'summary',
+    '[role="button"]',
+    '[contenteditable="true"]',
+  ];
+  for (const control of interactiveControls) {
+    assert.equal(
+      isInteractiveTarget(createClosestTarget([control])),
+      true,
+      `${control} should be interactive`,
+    );
+  }
+  assert.equal(isInteractiveTarget(createClosestTarget(['div'])), false);
+  assert.equal(isInteractiveTarget(createClosestTarget(['a:not([href])'])), false);
+  assert.equal(isInteractiveTarget({ closest: () => null }), false);
+  assert.equal(isInteractiveTarget({ closest: () => undefined }), false);
+  assert.equal(isInteractiveTarget({ closest: () => 0 }), false);
+  assert.equal(isInteractiveTarget({ closest: () => '' }), false);
+});
+
+test('isInteractiveTarget is defensive for missing, invalid and throwing targets', () => {
+  assert.equal(isInteractiveTarget(undefined), false);
+  assert.equal(isInteractiveTarget(null), false);
+  assert.equal(isInteractiveTarget('button'), false);
+  assert.equal(isInteractiveTarget(42), false);
+  assert.equal(isInteractiveTarget({}), false);
+  assert.equal(isInteractiveTarget({ closest: null }), false);
+  assert.equal(isInteractiveTarget({ closest: 'button' }), false);
+  assert.equal(
+    isInteractiveTarget({
+      closest() {
+        throw new Error('closest failed');
+      },
+    }),
+    false,
+  );
 });
 
 test('mapKeyToDirection maps arrows and case-insensitive WASD only', () => {
