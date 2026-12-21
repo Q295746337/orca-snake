@@ -70,6 +70,41 @@ export function mapKeyToDirection(key) {
   return KEY_DIRECTIONS[key.toLowerCase()] ?? null;
 }
 
+const INTERACTIVE_SELECTORS = Object.freeze([
+  'button',
+  'a[href]',
+  'input',
+  'select',
+  'textarea',
+  'summary',
+  '[role="button"]',
+  '[contenteditable="true"]',
+]);
+
+const TEXT_ENTRY_SELECTORS = Object.freeze([
+  'input',
+  'textarea',
+  'select',
+  '[contenteditable="true"]',
+]);
+
+function matchesClosest(target, selectors) {
+  if (!target || typeof target.closest !== 'function') return false;
+  try {
+    return selectors.some((selector) => Boolean(target.closest(selector)));
+  } catch {
+    return false;
+  }
+}
+
+export function isInteractiveTarget(target) {
+  return matchesClosest(target, INTERACTIVE_SELECTORS);
+}
+
+function isTextEntryTarget(target) {
+  return matchesClosest(target, TEXT_ENTRY_SELECTORS);
+}
+
 function normalizeScore(value) {
   let numeric;
   try {
@@ -515,10 +550,13 @@ function initUI() {
   }
 
   function handleKeyDown(event) {
+    const target = event.target;
+    if (isTextEntryTarget(target)) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const key = event.key;
     const isSpace = key === ' ' || key === 'Spacebar' || event.code === 'Space';
     if (isSpace) {
+      if (isInteractiveTarget(target)) return;
       if (typeof event.preventDefault === 'function') event.preventDefault();
       if (!event.repeat) primaryAction();
       return;
