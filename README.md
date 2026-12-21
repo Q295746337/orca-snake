@@ -27,18 +27,18 @@
 
 ```powershell
 npm start                  # http://127.0.0.1:4173（PORT 可覆盖端口）
-npm test                   # 61 个单元测试：引擎 23 / UI 24 / 页面结构 14
+npm test                   # 64 个单元测试：引擎 23 / UI 27 / 页面结构 14
 npm run test:acceptance    # 19 个整体验收测试：规则、难度档位、排行榜、DOM 契约、静态服务器
-npm run test:all           # 全部 80 个测试
+npm run test:all           # 全部 83 个测试
 ```
 
 ## 本地排行榜
 
-- 结算展示：仅在 `over`（搁浅）或 `won`（深海霸主）结算覆盖层显示 `本地排行榜` Top 5，列为排名 / 分数 / 难度 / 日期（`YYYY-MM-DD`）；无记录时显示「还没有记录，完成一局后上榜」。当前对局进入前五时以高亮行和名次提示标出，未进前五、0 分或存储不可用时显示对应提示。难度显示为「轻松 / 标准 / 困难」。
+- 结算展示：仅在 `over`（搁浅）或 `won`（深海霸主）结算覆盖层显示 `本地排行榜` Top 5，列为排名 / 分数 / 难度 / 日期；日期按玩家本地时区显示为 `YYYY-MM-DD`。无记录时显示「还没有记录，完成一局后上榜」。当前对局进入前五时以高亮行和名次提示标出，未进前五、0 分或存储不可用时显示对应提示。难度显示为「轻松 / 标准 / 困难」。
 - 记录时机：每局仅在首次到达 `over` 或 `won` 时记录一次；暂停、继续与重开不会产生重复记录。
 - 排序与容量：按 `score` 降序；同分按达成时间 `at` 升序（更早达成者在前，时间相同则保留更早写入者）；最多保留 5 条。
 - 0 分策略：`score === 0` 的对局不上榜（不写入、不显示），避免误开即撞墙的空局污染榜单。
-- 数据格式：`localStorage` key 为 `orca-snake:leaderboard`，值为 JSON 数组，每项为 `{ score, level, difficulty, at }`：`score` 为非负整数（按 0 分策略，实际入榜要求 `score > 0`）；`level` 为正整数；`difficulty` 为 `'easy' | 'standard' | 'hard'`，缺失或未知值归一化为 `'standard'`；`at` 为 `new Date().toISOString()` 生成的 ISO 8601 时间戳，界面日期取该字符串的 `YYYY-MM-DD` 部分。
+- 数据格式：`localStorage` key 为 `orca-snake:leaderboard`，值为 JSON 数组，每项为 `{ score, level, difficulty, at }`：`score` 为非负整数（按 0 分策略，实际入榜要求 `score > 0`）；`level` 为正整数；`difficulty` 为 `'easy' | 'standard' | 'hard'`，缺失或未知值归一化为 `'standard'`；`at` 为 `new Date().toISOString()` 生成的 UTC ISO 8601 时间戳，排序按该时间戳先后，界面日期再转换为玩家本地时区的 `YYYY-MM-DD`。
 - 本地与隐私：排行榜只保存在当前浏览器的 `localStorage` 中，不会上传、同步或发送到任何服务器；清除站点数据会删除记录。损坏 JSON、非数组或非法字段会被安全过滤；存储不可用或读写抛出异常时静默降级为空榜单/不写入，不影响游戏进行。原有 `orca-snake:high-score` 最高分逻辑保持独立且行为不变。
 
 ## 架构

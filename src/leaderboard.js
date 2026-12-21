@@ -58,7 +58,17 @@ export function isValidIsoTimestamp(value) {
 }
 
 export function formatLeaderboardDate(value) {
-  return isValidIsoTimestamp(value) ? value.slice(0, 10) : '';
+  if (!isValidIsoTimestamp(value)) return '';
+  try {
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return '';
+    const year = String(date.getFullYear()).padStart(4, '0');
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  } catch {
+    return '';
+  }
 }
 
 export function normalizeLeaderboardEntry(value) {

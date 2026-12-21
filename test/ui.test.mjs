@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 
 import {
   DIFFICULTY_KEY,
@@ -27,6 +28,7 @@ import {
   formatLeaderboardDate,
   normalizeLeaderboardEntry,
   normalizeLeaderboard,
+  insertLeaderboardEntry,
   readLeaderboard,
   writeLeaderboard,
   createLeaderboardEntry,
@@ -36,6 +38,10 @@ import {
 const HIGH_SCORE_KEY = 'orca-snake:high-score';
 const SOUND_KEY = 'orca-snake:sound';
 const ISO_TIME = '2026-12-21T08:00:00.000Z';
+
+function localDateIso(year, month, day) {
+  return new Date(year, month - 1, day, 12, 0, 0, 0).toISOString();
+}
 
 function createMemoryStorage(initial = {}) {
   const data = new Map(Object.entries(initial));
@@ -710,8 +716,8 @@ test('leaderboard validates fields, normalizes difficulty, and omits zero scores
   ]) {
     assert.equal(isValidIsoTimestamp(invalid), false);
   }
-  assert.equal(formatLeaderboardDate('2026-12-21T23:59:59.000Z'), '2026-12-21');
   assert.equal(formatLeaderboardDate('2026-12-21T16:00:00+08:00'), '2026-12-21');
+  assert.equal(formatLeaderboardDate(localDateIso(2026, 12, 21)), '2026-12-21');
   assert.equal(formatLeaderboardDate('bad'), '');
 
   assert.deepEqual(
@@ -761,6 +767,21 @@ test('leaderboard validates fields, normalizes difficulty, and omits zero scores
   }
 });
 
+test('leaderboard date formatting uses the local calendar date across UTC day boundaries', () => {
+  const moduleUrl = new URL('../src/leaderboard.js', import.meta.url).href;
+  const source = `import { formatLeaderboardDate } from ${JSON.stringify(
+    moduleUrl,
+  )}; process.stdout.write(formatLeaderboardDate('2026-12-20T16:30:00.000Z'));`;
+  const result = spawnSync(process.execPath, ['--input-type=module', '--eval', source], {
+    env: { ...process.env, TZ: 'Asia/Shanghai' },
+    encoding: 'utf8',
+  });
+
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '2026-12-21');
+});
+
 test('leaderboard sorts by score, breaks ties by earlier achieved, and keeps five', () => {
   const entries = [
     { score: 50, level: 1, difficulty: 'standard', at: '2026-12-20T10:00:00.000Z' },
@@ -783,6 +804,46 @@ test('leaderboard sorts by score, breaks ties by earlier achieved, and keeps fiv
       [50, '2026-12-20T10:00:00.000Z', 'standard'],
     ],
   );
+});
+
+test('leaderboard preserves input order when same-score same-time entries both qualify', () => {
+  const tied = [
+    { score: 50, level: 1, difficulty: 'easy', at: ISO_TIME },
+    { score: 50, level: 2, difficulty: 'hard', at: ISO_TIME },
+  ];
+  const normalized = normalizeLeaderboard(tied);
+
+  assert.equal(normalized.length, 2);
+  assert.deepEqual(normalized, tied);
+});
+
+test('leaderboard places new same-score same-time ties after earlier-written entries', () => {
+  const existing = [
+    { score: 50, level: 1, difficulty: 'easy', at: ISO_TIME },
+    { score: 50, level: 2, difficulty: 'hard', at: ISO_TIME },
+  ];
+  const incoming = { score: 50, level: 3, difficulty: 'standard', at: ISO_TIME };
+
+  assert.deepEqual(normalizeLeaderboard([...existing, incoming]), [...existing, incoming]);
+
+  const insertion = insertLeaderboardEntry(existing, incoming);
+  assert.equal(insertion.rank, 3);
+  assert.equal(insertion.included, true);
+  assert.deepEqual(insertion.entries, [...existing, incoming]);
+
+  const full = Array.from({ length: 5 }, (_, index) => ({
+    score: 50,
+    level: index + 1,
+    difficulty: 'standard',
+    at: ISO_TIME,
+  }));
+  const overflow = { score: 50, level: 6, difficulty: 'hard', at: ISO_TIME };
+  assert.deepEqual(normalizeLeaderboard([...full, overflow]), full);
+
+  const overflowInsertion = insertLeaderboardEntry(full, overflow);
+  assert.equal(overflowInsertion.rank, null);
+  assert.equal(overflowInsertion.included, false);
+  assert.deepEqual(overflowInsertion.entries, full);
 });
 
 test('leaderboard storage filters malformed data and degrades safely', () => {
@@ -1048,9 +1109,9 @@ test('leaderboard recorder degrades safely when storage is unavailable', () => {
 
 test('leaderboard view formats empty state, difficulty, dates, and current result', () => {
   const entries = [
-    { score: 90, level: 3, difficulty: 'hard', at: '2026-12-21T23:30:00.000Z' },
-    { score: 50, level: 1, difficulty: 'standard', at: '2026-12-20T08:00:00.000Z' },
-    { score: 50, level: 2, difficulty: 'easy', at: '2026-12-19T08:00:00.000Z' },
+    { score: 90, level: 3, difficulty: 'hard', at: localDateIso(2026, 12, 21) },
+    { score: 50, level: 1, difficulty: 'standard', at: localDateIso(2026, 12, 20) },
+    { score: 50, level: 2, difficulty: 'easy', at: localDateIso(2026, 12, 19) },
   ];
 
   const empty = buildLeaderboardView([]);
@@ -1123,8 +1184,8 @@ test('leaderboard DOM renderer shows sorted rows, empty state, and current highl
     note: createFakeElement('p'),
   };
   const entries = [
-    { score: 50, level: 1, difficulty: 'standard', at: '2026-12-20T08:00:00.000Z' },
-    { score: 90, level: 3, difficulty: 'hard', at: '2026-12-21T23:30:00.000Z' },
+    { score: 50, level: 1, difficulty: 'standard', at: localDateIso(2026, 12, 20) },
+    { score: 90, level: 3, difficulty: 'hard', at: localDateIso(2026, 12, 21) },
   ];
 
   renderLeaderboardView(doc, elements, [], null);
