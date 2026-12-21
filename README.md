@@ -46,16 +46,16 @@ npm run test:all           # 全部 53 个测试
 
 | 子工作树 | 任务 | 分支 | 提交 | 单测 |
 | --- | --- | --- | --- | --- |
-| `snake-engine` | 游戏引擎 | `Q295746337/snake-engine` | `f9675fe` | 20/20 |
-| `snake-ui` | 界面逻辑 | `Q295746337/snake-ui` | `5e52182` | 10/10 |
-| `snake-shell` | 页面与样式 | `Q295746337/snake-shell` | `779d399` | 8/8 |
+| `snake-engine` | 游戏引擎 | `Q295746337/snake-engine` | `e35cca4` | 20/20 |
+| `snake-ui` | 界面逻辑 | `Q295746337/snake-ui` | `bbd3fe4` | 10/10 |
+| `snake-shell` | 页面与样式 | `Q295746337/snake-shell` | `d132a22` | 8/8 |
 
 流程：
 
-1. **契约先行**：父工作树提交 `docs/CONTRACT.md`、`server.mjs` 与验收测试（`b8b0b3e`），三棵子工作树都从该提交分出。
+1. **契约先行**：父工作树提交 `docs/CONTRACT.md`、`server.mjs` 与验收测试（`a5223f0`），三棵子工作树都从该提交分出。
 2. **并行开工**：一条命令通过 `orca orchestration worker-start` 同时启动三名 worker（`--worktree new-child --agent codex --model toguide/deepseek-flash --effort persistent`），每棵子工作树只拥有互不重叠的文件。
 3. **Worker 回报**：各自在分支上提交并通过 `worker_done` 汇报；其中两位还主动指出父工作树验收夹具的两处错误（小棋盘 rng、音效持久化断言），父工作树修正后合入。
 4. **集成验收**：父工作树 cherry-pick 三个分支，跑通 38 个单元测试与 12 个验收测试，并在 Orca 内嵌浏览器中完成实测。
-5. **独立复核与 follow-up**：第四棵子工作树 `snake-review` 只读复核，报出 2 个 P2（全局空格劫持聚焦按钮、静态服务器未屏蔽 `.git` 等点文件）与 2 个 P3（缺 favicon、路径穿越用例不真实），无阻断问题。父工作树用 `orca orchestration send --to dispatch:<id>` 向原 `snake-ui` / `snake-shell` worker 发 follow-up，在各自原分支修复（`d91e2f4`、`2d0ec81`）；父工作树修复 `server.mjs` 点文件与路径穿越并加强验收测试（`cf48e8d`），再全部 cherry-pick 回 `main`。
+5. **独立复核与 follow-up**：第四棵子工作树 `snake-review` 只读复核，报出 2 个 P2（全局空格劫持聚焦按钮、静态服务器未屏蔽 `.git` 等点文件）与 2 个 P3（缺 favicon、路径穿越用例不真实），无阻断问题。父工作树用 `orca orchestration send --to dispatch:<id>` 向原 `snake-ui` / `snake-shell` worker 发 follow-up，在各自原分支修复（`bc0d1a2`、`c96dddf`）；父工作树修复 `server.mjs` 点文件与路径穿越并加强验收测试（`5f73553`），再全部 cherry-pick 回 `main`。
 
 浏览器实测覆盖：初始 / 运行 / 暂停 / 撞墙结算状态，真实点击「开始游戏」与真实空格键恢复，方向键转向，聚焦按钮按空格只激活该按钮，音效开关 `'on'/'off'` 持久化，最高分读取，内联 favicon 无 `/favicon.ico` 请求，390×844 移动端布局（无横向溢出，画布 340×340），控制台零错误。
