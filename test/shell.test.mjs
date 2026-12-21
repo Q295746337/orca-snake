@@ -1,0 +1,190 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const html = await readFile(resolve(ROOT, 'index.html'), 'utf8');
+const css = await readFile(resolve(ROOT, 'src/style.css'), 'utf8');
+
+const CONTRACT_IDS = [
+  'app',
+  'board',
+  'score',
+  'high-score',
+  'level',
+  'overlay',
+  'overlay-title',
+  'overlay-text',
+  'btn-start',
+  'btn-restart',
+  'btn-sound',
+  'hint',
+];
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function ruleBlock(source, selector) {
+  const pattern = new RegExp(`(?:^|\\n)${escapeRegExp(selector)}\\s*\\{([^}]*)\\}`);
+  const match = source.match(pattern);
+  return match ? match[1] : '';
+}
+
+function occurrences(source, needle) {
+  return source.split(needle).length - 1;
+}
+
+test('index.html is a complete zh-CN HTML5 document', () => {
+  assert.match(html, /^<!DOCTYPE html>/i, 'should start with an HTML5 doctype');
+  assert.match(html, /<html[^>]*\blang=["']zh-CN["']/, 'html element should declare zh-CN');
+  assert.match(html, /<meta[^>]*\bcharset=["']utf-8["']/i, 'should declare UTF-8');
+
+  const viewport = html.match(/<meta[^>]*\bname=["']viewport["'][^>]*>/i)?.[0] ?? '';
+  assert.match(viewport, /\bcontent=["'][^"']*width=device-width/i, 'viewport should include width=device-width');
+  assert.match(html, /<title>Orca Snake · 深海觅食<\/title>/, 'title should match the contract');
+  assert.match(html, /<\/html>\s*$/, 'should close the html element');
+});
+
+test('every contracted id exists and appears exactly once', () => {
+  for (const id of CONTRACT_IDS) {
+    const matches = html.match(new RegExp(`\\bid=["']${escapeRegExp(id)}["']`, 'g')) ?? [];
+    assert.equal(matches.length, 1, `#${id} should appear exactly once`);
+  }
+
+  const allIds = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map((match) => match[1]);
+  assert.equal(new Set(allIds).size, allIds.length, 'all id attributes in the document should be unique');
+});
+
+test('board canvas is 600x600, accessible, and has no inline handler', () => {
+  const canvases = html.match(/<canvas\b[^>]*>/gi) ?? [];
+  assert.equal(canvases.length, 1, 'should contain exactly one canvas');
+
+  const canvas = canvases[0];
+  assert.match(canvas, /\bid=["']board["']/, 'canvas should be #board');
+  assert.match(canvas, /\bwidth=["']600["']/, 'canvas width should be 600');
+  assert.match(canvas, /\bheight=["']600["']/, 'canvas height should be 600');
+
+  const label = canvas.match(/\baria-label=["']([^"']+)["']/)?.[1] ?? '';
+  assert.ok(label.trim().length >= 8, 'canvas should carry a meaningful aria-label');
+});
+
+test('all buttons are type=button and the overlay is initially visible', () => {
+  const buttons = html.match(/<button\b[^>]*>/gi) ?? [];
+  assert.equal(buttons.length, 3, 'should contain exactly three buttons');
+  for (const button of buttons) {
+    assert.match(button, /\btype=["']button["']/, 'every button should declare type=button');
+    assert.ok(/id=["']btn-(start|restart|sound)["']/.test(button), 'every button should be a contracted control');
+  }
+
+  const overlayTag = html.match(/<[a-z]+\b[^>]*\bid=["']overlay["'][^>]*>/i)?.[0] ?? '';
+  assert.ok(overlayTag, 'overlay element should exist');
+  assert.doesNotMatch(overlayTag, /\bhidden\b/, '#overlay should not start hidden');
+
+  const overlayStart = html.search(/<[a-z]+\b[^>]*\bid=["']overlay["'][^>]*>/i);
+  const overlayEnd = html.indexOf('</div>', html.indexOf('id="overlay-text"'));
+  const overlayInner = html.slice(overlayStart, overlayEnd);
+  assert.match(overlayInner, /id=["']overlay-title["']/, 'overlay should contain #overlay-title');
+  assert.match(overlayInner, /id=["']overlay-text["']/, 'overlay should contain #overlay-text');
+  assert.match(overlayInner, /id=["']overlay-title["'][^>]*>[^<]+</, '#overlay-title should have initial copy');
+  assert.match(overlayInner, /id=["']overlay-text["'][^>]*>[^<]+</, '#overlay-text should have initial copy');
+});
+
+test('stylesheet and module entry are linked with relative paths only', () => {
+  assert.match(
+    html,
+    /<link[^>]*\brel=["']stylesheet["'][^>]*\bhref=["']\.\/src\/style\.css["'][^>]*>/i,
+    'should link ./src/style.css as a stylesheet',
+  );
+
+  const scripts = html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi) ?? [];
+  assert.equal(scripts.length, 1, 'should contain exactly one script element');
+  const script = scripts[0];
+  assert.match(script, /\btype=["']module["']/i, 'script should be an ES module');
+  assert.match(script, /\bsrc=["']\.\/src\/ui\.js["']/i, 'script should load ./src/ui.js');
+  assert.match(script, /^<script\b[^>]*>\s*<\/script>$/i, 'script must not contain inline code');
+
+  const scriptIndex = html.indexOf(script);
+  assert.ok(scriptIndex > html.indexOf('</main>'), 'script should sit after the main content');
+  assert.ok(scriptIndex < html.lastIndexOf('</body>'), 'script should sit before the closing body tag');
+
+  const resourceAttributes = [...html.matchAll(/\b(?:href|src)=["']([^"']+)["']/gi)].map((match) => match[1]);
+  assert.deepEqual(
+    [...new Set(resourceAttributes)].sort(),
+    ['./src/style.css', './src/ui.js'],
+    'only the local stylesheet and module entry may be referenced',
+  );
+});
+
+test('there are no inline scripts, event handlers, or remote resources', () => {
+  assert.doesNotMatch(html, /https?:\/\//i, 'index.html should not contain http(s) URLs');
+  assert.doesNotMatch(css, /https?:\/\//i, 'style.css should not contain http(s) URLs');
+  assert.doesNotMatch(html, /\s(?:src|href)=["']\/\//i, 'index.html should not reference protocol-relative URLs');
+  assert.doesNotMatch(css, /@import\b/i, 'style.css should not import external stylesheets');
+  assert.doesNotMatch(css, /\burl\(\s*["']?(?:https?:)?\/\//i, 'style.css should not load remote assets');
+
+  const inlineHandlers = [...html.matchAll(/\son[a-z]+\s*=\s*["'][^"']*["']/gi)].map((match) => match[0].trim());
+  assert.deepEqual(inlineHandlers, [], 'no inline event handler attributes should be present');
+
+  const scriptBlocksWithBody = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+    .filter((match) => match[2].trim().length > 0);
+  assert.equal(scriptBlocksWithBody.length, 0, 'no script element should have inline code');
+});
+
+test('stylesheet hides [hidden] content and styles the core shell selectors', () => {
+  const hiddenRule = ruleBlock(css, '[hidden]');
+  assert.match(hiddenRule, /display\s*:\s*none\s*!important/, '[hidden] must force display: none !important');
+
+  const overlayRule = ruleBlock(css, '#overlay');
+  assert.match(overlayRule, /position\s*:\s*absolute/, '#overlay should be absolutely positioned');
+  assert.match(overlayRule, /inset\s*:\s*0/, '#overlay should cover the whole board');
+  assert.match(overlayRule, /display\s*:\s*flex/, '#overlay should centre its content with flex');
+  assert.match(overlayRule, /justify-content\s*:\s*center/, '#overlay should centre vertically');
+  assert.match(overlayRule, /align-items\s*:\s*center/, '#overlay should centre horizontally');
+
+  const boardStageRule = ruleBlock(css, '.board-stage');
+  assert.match(boardStageRule, /width\s*:\s*100%/, 'board container should be full width');
+  assert.match(boardStageRule, /aspect-ratio\s*:\s*1\s*\/\s*1/, 'board container should stay square');
+
+  const boardRule = ruleBlock(css, '#board');
+  assert.match(boardRule, /width\s*:\s*100%/, '#board should fill its container horizontally');
+  assert.match(boardRule, /height\s*:\s*100%/, '#board should fill its container vertically');
+
+  const startRule = ruleBlock(css, '#btn-start');
+  assert.ok(startRule.length > 0, '#btn-start should have a dedicated rule');
+  assert.match(startRule, /linear-gradient/, '#btn-start should be the primary gradient button');
+});
+
+test('stylesheet provides interaction, status, typography, and responsive rules', () => {
+  assert.match(css, /\.btn:hover\b/, 'buttons should style hover');
+  assert.match(css, /\.btn:active\b/, 'buttons should style active');
+  assert.match(css, /\.btn:focus-visible\b/, 'buttons should style focus-visible');
+  assert.match(css, /#btn-start:hover\b/, 'primary button should style hover');
+  assert.match(css, /#btn-start:active\b/, 'primary button should style active');
+
+  for (const status of ['paused', 'over', 'won']) {
+    assert.ok(
+      css.includes(`#app[data-status="${status}"]`),
+      `stylesheet should react to data-status="${status}"`,
+    );
+  }
+
+  assert.match(css, /@media\s*\([^)]*max-width\s*:\s*640px[^)]*\)/, 'should include a ≤640px media query');
+
+  const sansStack = css.match(/--font-sans\s*:\s*([^;]+);/)?.[1] ?? '';
+  assert.match(sansStack, /"Microsoft YaHei"/, 'system stack should include Microsoft YaHei');
+  assert.match(sansStack, /"PingFang SC"/, 'system stack should include PingFang SC');
+  assert.match(sansStack, /\bsystem-ui\b/, 'system stack should include system-ui');
+
+  const monoStack = css.match(/--font-mono\s*:\s*([^;]+);/)?.[1] ?? '';
+  assert.match(monoStack, /\bui-monospace\b/, 'numeric stack should include ui-monospace');
+  assert.match(monoStack, /Consolas/, 'numeric stack should include Consolas');
+  assert.match(monoStack, /\bmonospace\b/, 'numeric stack should end in monospace');
+
+  const valueRule = ruleBlock(css, '.hud__value');
+  assert.match(valueRule, /font-family\s*:\s*var\(--font-mono\)/, 'HUD numbers should use the monospace stack');
+
+  assert.ok(occurrences(css, '{') === occurrences(css, '}'), 'CSS braces should be balanced');
+});
