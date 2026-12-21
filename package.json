@@ -1,0 +1,15 @@
+{
+  "name": "orca-snake",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Orca Snake · 深海觅食 — a tiny zero-dependency browser game built by an Orca orchestration fleet.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/",
+    "test:acceptance": "node --test acceptance/"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,303 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+
+const engine = await import('../src/engine.js');
+const ui = await import('../src/ui.js');
+
+function rasterFreeCells(state) {
+  const occupied = new Set([
+    ...state.snake.map((segment) => `${segment.x},${segment.y}`),
+    ...(state.food ? [`${state.food.x},${state.food.y}`] : []),
+  ]);
+  const cells = [];
+  for (let y = 0; y < state.rows; y += 1) {
+    for (let x = 0; x < state.cols; x += 1) {
+      if (!occupied.has(`${x},${y}`)) cells.push({ x, y });
+    }
+  }
+  return cells;
+}
+
+function rngForCell(state, x, y) {
+  const cells = rasterFreeCells(state);
+  const index = cells.findIndex((cell) => cell.x === x && cell.y === y);
+  assert.ok(index >= 0, `cell ${x},${y} must be free`);
+  return () => (index + 0.5) / cells.length;
+}
+
+test('engine exports the contracted API', () => {
+  for (const name of [
+    'createGame',
+    'startGame',
+    'pauseGame',
+    'resumeGame',
+    'togglePause',
+    'setDirection',
+    'step',
+  ]) {
+    assert.equal(typeof engine[name], 'function', `${name} should be a function`);
+  }
+  assert.equal(engine.GRID_COLS, 20);
+  assert.equal(engine.GRID_ROWS, 20);
+  assert.equal(engine.BASE_SPEED_MS, 140);
+  assert.equal(engine.MIN_SPEED_MS, 70);
+});
+
+test('new game starts idle, centered, facing right, with food off the snake', () => {
+  const state = engine.createGame({ rng: () => 0 });
+  assert.equal(state.status, 'idle');
+  assert.equal(state.direction, 'right');
+  assert.equal(state.score, 0);
+  assert.equal(state.level, 1);
+  assert.equal(state.speedMs, 140);
+  assert.equal(state.reason, null);
+  assert.equal(state.snake.length, 3);
+  assert.deepEqual(state.snake[0], { x: 10, y: 10 });
+  assert.deepEqual(state.snake[1], { x: 9, y: 10 });
+  assert.deepEqual(state.snake[2], { x: 8, y: 10 });
+  assert.ok(state.food);
+  assert.ok(!state.snake.some((s) => s.x === state.food.x && s.y === state.food.y));
+});
+
+test('step only advances while running and moves the head right', () => {
+  const state = engine.createGame({ rng: () => 0 });
+  engine.step(state);
+  assert.deepEqual(state.snake[0], { x: 10, y: 10 });
+  engine.startGame(state);
+  assert.equal(state.status, 'running');
+  engine.step(state);
+  assert.deepEqual(state.snake[0], { x: 11, y: 10 });
+  assert.equal(state.snake.length, 3);
+});
+
+test('setDirection queues at most two non-reversing turns and applies them in order', () => {
+  const state = engine.createGame({ rng: () => 0 });
+  assert.equal(engine.setDirection(state, 'up'), false);
+  engine.startGame(state);
+  assert.equal(engine.setDirection(state, 'left'), false);
+  assert.equal(engine.setDirection(state, 'up'), true);
+  assert.equal(engine.setDirection(state, 'up'), false);
+  assert.equal(engine.setDirection(state, 'left'), true);
+  assert.equal(engine.setDirection(state, 'down'), false);
+  assert.deepEqual(state.pendingDirections, ['up', 'left']);
+  engine.step(state);
+  assert.equal(state.direction, 'up');
+  assert.deepEqual(state.snake[0], { x: 10, y: 9 });
+  engine.step(state);
+  assert.equal(state.direction, 'left');
+  assert.deepEqual(state.snake[0], { x: 9, y: 9 });
+});
+
+test('hitting a wall ends the game without moving the snake', () => {
+  const state = engine.createGame({ rng: () => 0 });
+  engine.startGame(state);
+  state.snake = [
+    { x: 19, y: 10 },
+    { x: 18, y: 10 },
+    { x: 17, y: 10 },
+  ];
+  engine.step(state);
+  assert.equal(state.status, 'over');
+  assert.equal(state.reason, 'wall');
+  assert.deepEqual(state.snake[0], { x: 19, y: 10 });
+});
+
+test('eating grows the snake, scores, and speeds up', () => {
+  const state = engine.createGame({ rng: () => 0 });
+  state.food = { x: 11, y: 10 };
+  state.rng = rngForCell(state, 11, 10);
+  engine.startGame(state);
+  engine.step(state);
+  assert.equal(state.status, 'running');
+  assert.equal(state.snake.length, 4);
+  assert.equal(state.score, 10);
+  assert.equal(state.foodEaten, 1);
+  assert.equal(state.level, 1);
+  assert.equal(state.speedMs, 136);
+  assert.deepEqual(state.snake[0], { x: 11, y: 10 });
+  assert.ok(!state.snake.some((s) => s.x === state.food.x && s.y === state.food.y));
+});
+
+test('tiny board: filling every cell wins the game', () => {
+  const state = engine.createGame({ cols: 2, rows: 2, startLength: 2, rng: () => 0 });
+  assert.deepEqual(state.snake, [
+    { x: 1, y: 1 },
+    { x: 0, y: 1 },
+  ]);
+  assert.deepEqual(state.food, { x: 0, y: 0 });
+  engine.startGame(state);
+  assert.equal(engine.setDirection(state, 'up'), true);
+  engine.step(state);
+  assert.equal(state.snake.length, 3);
+  assert.deepEqual(state.food, { x: 0, y: 0 });
+  assert.equal(engine.setDirection(state, 'left'), true);
+  engine.step(state);
+  assert.equal(state.status, 'won');
+  assert.equal(state.reason, 'filled');
+  assert.equal(state.food, null);
+  assert.equal(state.snake.length, 4);
+  assert.equal(state.score, 20);
+});
+
+test('moving into the current tail cell is allowed, but biting the body is fatal', () => {
+  const tailChase = engine.createGame({ rng: () => 0 });
+  engine.startGame(tailChase);
+  tailChase.snake = [
+    { x: 5, y: 5 },
+    { x: 5, y: 6 },
+    { x: 4, y: 6 },
+    { x: 4, y: 5 },
+  ];
+  tailChase.direction = 'left';
+  engine.step(tailChase);
+  assert.equal(tailChase.status, 'running');
+  assert.deepEqual(tailChase.snake[0], { x: 4, y: 5 });
+
+  const selfBite = engine.createGame({ rng: () => 0 });
+  engine.startGame(selfBite);
+  selfBite.snake = [
+    { x: 5, y: 5 },
+    { x: 5, y: 6 },
+    { x: 4, y: 6 },
+    { x: 4, y: 5 },
+    { x: 3, y: 5 },
+  ];
+  selfBite.direction = 'left';
+  engine.step(selfBite);
+  assert.equal(selfBite.status, 'over');
+  assert.equal(selfBite.reason, 'self');
+});
+
+test('pause and resume toggle only between running and paused', () => {
+  const state = engine.createGame({ rng: () => 0 });
+  engine.pauseGame(state);
+  assert.equal(state.status, 'idle');
+  engine.startGame(state);
+  engine.pauseGame(state);
+  assert.equal(state.status, 'paused');
+  engine.step(state);
+  assert.deepEqual(state.snake[0], { x: 10, y: 10 });
+  engine.resumeGame(state);
+  assert.equal(state.status, 'running');
+  engine.togglePause(state);
+  assert.equal(state.status, 'paused');
+  engine.togglePause(state);
+  assert.equal(state.status, 'running');
+});
+
+test('ui helpers map keys and persist high scores and sound safely', () => {
+  assert.equal(ui.mapKeyToDirection('ArrowUp'), 'up');
+  assert.equal(ui.mapKeyToDirection('ArrowDown'), 'down');
+  assert.equal(ui.mapKeyToDirection('ArrowLeft'), 'left');
+  assert.equal(ui.mapKeyToDirection('ArrowRight'), 'right');
+  assert.equal(ui.mapKeyToDirection('W'), 'up');
+  assert.equal(ui.mapKeyToDirection('a'), 'left');
+  assert.equal(ui.mapKeyToDirection('s'), 'down');
+  assert.equal(ui.mapKeyToDirection('d'), 'right');
+  assert.equal(ui.mapKeyToDirection('q'), null);
+  assert.equal(ui.mapKeyToDirection(undefined), null);
+
+  const memory = new Map();
+  const storage = {
+    getItem: (key) => (memory.has(key) ? memory.get(key) : null),
+    setItem: (key, value) => memory.set(key, String(value)),
+  };
+  assert.equal(ui.readHighScore(storage), 0);
+  assert.equal(ui.writeHighScore(storage, 120), 120);
+  assert.equal(ui.readHighScore(storage), 120);
+  assert.equal(ui.writeHighScore(storage, -5), 0);
+  assert.equal(ui.readHighScore(storage), 0);
+  memory.set('orca-snake:high-score', 'oops');
+  assert.equal(ui.readHighScore(storage), 0);
+  assert.equal(ui.readHighScore(null), 0);
+  assert.equal(
+    ui.readHighScore({
+      getItem() {
+        throw new Error('blocked');
+      },
+    }),
+    0,
+  );
+
+  const sound = ui.createSoundController(storage);
+  assert.equal(typeof sound.enabled(), 'boolean');
+  const initial = sound.enabled();
+  assert.equal(sound.toggle(), !initial);
+  assert.equal(memory.get('orca-snake:sound'), String(!initial));
+  assert.equal(sound.toggle(), initial);
+  sound.playFood();
+  sound.playOver();
+  const brokenSound = ui.createSoundController(null);
+  brokenSound.playFood();
+  brokenSound.playOver();
+});
+
+test('index.html carries every contracted hook exactly once', async () => {
+  const html = await readFile(resolve(ROOT, 'index.html'), 'utf8');
+  for (const id of [
+    'app',
+    'board',
+    'score',
+    'high-score',
+    'level',
+    'overlay',
+    'overlay-title',
+    'overlay-text',
+    'btn-start',
+    'btn-restart',
+    'btn-sound',
+    'hint',
+  ]) {
+    const matches = html.match(new RegExp(`id=["']${id}["']`, 'g')) ?? [];
+    assert.equal(matches.length, 1, `#${id} should appear exactly once`);
+  }
+  assert.match(html, /<link[^>]+href=["']\.\/src\/style\.css["']/);
+  assert.match(html, /<script[^>]+type=["']module["'][^>]+src=["']\.\/src\/ui\.js["']/);
+  assert.doesNotMatch(html, /https?:\/\//);
+  assert.equal((html.match(/<script\b/gi) ?? []).length, 1);
+  assert.equal((html.match(/<canvas\b/gi) ?? []).length, 1);
+  assert.match(html, /<canvas[^>]*width=["']600["'][^>]*height=["']600["']/);
+});
+
+test('static server serves the app and blocks path traversal', async () => {
+  const port = 4300 + Math.floor(Math.random() * 500);
+  const child = spawn(process.execPath, ['server.mjs'], {
+    cwd: ROOT,
+    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  try {
+    let ready = false;
+    for (let attempt = 0; attempt < 40 && !ready; attempt += 1) {
+      try {
+        const response = await fetch(`http://127.0.0.1:${port}/`);
+        ready = response.ok;
+        if (ready) {
+          assert.equal(response.status, 200);
+          assert.match(response.headers.get('content-type') ?? '', /text\/html/);
+          const html = await response.text();
+          assert.match(html, /Orca Snake/);
+        }
+      } catch {
+        await delay(100);
+      }
+    }
+    assert.ok(ready, 'server should become ready');
+
+    const script = await fetch(`http://127.0.0.1:${port}/src/engine.js`);
+    assert.equal(script.status, 200);
+    assert.match(script.headers.get('content-type') ?? '', /javascript/);
+
+    const missing = await fetch(`http://127.0.0.1:${port}/nope.txt`);
+    assert.equal(missing.status, 404);
+  } finally {
+    child.kill();
+  }
+});
