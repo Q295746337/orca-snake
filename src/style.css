@@ -499,12 +499,16 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  justify-content: safe center;
   gap: clamp(8px, 1.6vw, 14px);
   padding: clamp(20px, 6vw, 48px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   text-align: center;
   background: radial-gradient(circle at 50% 42%, rgba(8, 30, 50, 0.62) 0%, rgba(3, 12, 22, 0.82) 100%);
   -webkit-backdrop-filter: blur(7px) saturate(125%);
   backdrop-filter: blur(7px) saturate(125%);
+  scrollbar-width: thin;
 }
 
 #overlay::before {
@@ -656,6 +660,169 @@ body {
     0 0 24px -8px rgba(120, 220, 255, 0.75);
 }
 
+/* ---------- 本地排行榜 ---------- */
+
+.leaderboard {
+  flex-shrink: 0;
+  width: min(100%, 390px);
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: clamp(8px, 1.8vw, 12px) clamp(8px, 2vw, 14px);
+  overflow: hidden;
+  text-align: left;
+  border: 1px solid rgba(126, 226, 255, 0.22);
+  border-radius: 14px;
+  background: linear-gradient(158deg, rgba(18, 68, 102, 0.72) 0%, rgba(5, 20, 36, 0.86) 100%);
+  box-shadow:
+    0 14px 32px -24px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.leaderboard__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.leaderboard__title {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #c9f6ff;
+}
+
+.leaderboard__tag {
+  flex: none;
+  padding: 2px 7px;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--cyan-bright);
+  border: 1px solid rgba(96, 222, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(44, 160, 210, 0.14);
+}
+
+.leaderboard__empty {
+  margin: 4px 0 2px;
+  font-size: 0.78rem;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--ink-soft);
+}
+
+.leaderboard__table-wrap {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.leaderboard__table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: clamp(0.68rem, 1.5vw, 0.78rem);
+}
+
+.leaderboard__table th {
+  padding: 0 5px 5px;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #86afc6;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.leaderboard__table th:nth-child(1) {
+  width: 15%;
+}
+
+.leaderboard__table th:nth-child(2) {
+  width: 25%;
+  text-align: right;
+}
+
+.leaderboard__table th:nth-child(3) {
+  width: 22%;
+  text-align: center;
+}
+
+.leaderboard__table th:nth-child(4) {
+  width: 38%;
+  text-align: right;
+}
+
+.leaderboard__table td {
+  padding: 5px;
+  overflow: hidden;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #d8f5ff;
+  border-top: 1px solid rgba(126, 220, 255, 0.12);
+}
+
+.leaderboard__row--current td {
+  background: rgba(69, 230, 255, 0.12);
+}
+
+.leaderboard__row--current td:first-child {
+  box-shadow: inset 2px 0 0 var(--cyan);
+}
+
+.leaderboard__rank {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--gold);
+}
+
+.leaderboard__score {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-align: right;
+  color: #a8ffe6;
+  text-shadow: 0 0 12px rgba(107, 255, 224, 0.24);
+}
+
+.leaderboard__difficulty {
+  font-weight: 600;
+  text-align: center;
+}
+
+.leaderboard__difficulty[data-difficulty="easy"] {
+  color: #8ef7c8;
+}
+
+.leaderboard__difficulty[data-difficulty="standard"] {
+  color: #9de7ff;
+}
+
+.leaderboard__difficulty[data-difficulty="hard"] {
+  color: #ffb39f;
+}
+
+.leaderboard__date {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  text-align: right;
+  color: #a9c8d9;
+}
+
+.leaderboard__note {
+  margin: 8px 0 0;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  text-align: center;
+  color: #b8ddeb;
+}
+
 /* ---------- 状态样式 ---------- */
 
 #app[data-status="idle"] .board-stage {
@@ -728,6 +895,19 @@ body {
   box-shadow: 0 0 12px rgba(255, 122, 106, 0.55);
 }
 
+#app[data-status="over"] .leaderboard {
+  border-color: rgba(255, 138, 120, 0.3);
+  background: linear-gradient(158deg, rgba(74, 30, 42, 0.66) 0%, rgba(8, 17, 31, 0.88) 100%);
+}
+
+#app[data-status="over"] .leaderboard__row--current td {
+  background: rgba(255, 138, 120, 0.12);
+}
+
+#app[data-status="over"] .leaderboard__row--current td:first-child {
+  box-shadow: inset 2px 0 0 var(--coral);
+}
+
 #app[data-status="won"] .game-card {
   border-color: rgba(255, 214, 130, 0.42);
   box-shadow:
@@ -762,6 +942,19 @@ body {
 #app[data-status="won"] #overlay::before {
   background: linear-gradient(90deg, transparent, var(--gold) 50%, transparent);
   box-shadow: 0 0 14px rgba(255, 212, 121, 0.65);
+}
+
+#app[data-status="won"] .leaderboard {
+  border-color: rgba(255, 212, 121, 0.34);
+  background: linear-gradient(158deg, rgba(76, 56, 18, 0.62) 0%, rgba(8, 16, 28, 0.88) 100%);
+}
+
+#app[data-status="won"] .leaderboard__row--current td {
+  background: rgba(255, 212, 121, 0.12);
+}
+
+#app[data-status="won"] .leaderboard__row--current td:first-child {
+  box-shadow: inset 2px 0 0 var(--gold);
 }
 
 /* ---------- 控制按钮 ---------- */
@@ -1006,8 +1199,8 @@ body {
   }
 
   #overlay {
-    gap: 7px;
-    padding: 18px 16px;
+    gap: 5px;
+    padding: 12px;
   }
 
   #overlay-title {
@@ -1042,6 +1235,55 @@ body {
     font-size: 0.56rem;
   }
 
+  .leaderboard {
+    padding: 6px 7px 7px;
+    border-radius: 11px;
+  }
+
+  .leaderboard__heading {
+    margin-bottom: 4px;
+  }
+
+  .leaderboard__title {
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+  }
+
+  .leaderboard__tag {
+    padding: 1px 6px;
+    font-size: 0.54rem;
+  }
+
+  .leaderboard__empty {
+    margin: 2px 0;
+    font-size: 0.72rem;
+    line-height: 1.45;
+  }
+
+  .leaderboard__table {
+    font-size: 0.64rem;
+  }
+
+  .leaderboard__table th {
+    padding: 0 2px 2px;
+    font-size: 0.56rem;
+    letter-spacing: 0.03em;
+  }
+
+  .leaderboard__table td {
+    padding: 2px;
+  }
+
+  .leaderboard__date {
+    font-size: 0.88em;
+  }
+
+  .leaderboard__note {
+    margin-top: 4px;
+    font-size: 0.66rem;
+    line-height: 1.4;
+  }
+
   .controls {
     gap: 8px;
   }
@@ -1072,6 +1314,14 @@ body {
 @media (max-width: 360px) {
   .hud__label {
     letter-spacing: 0.04em;
+  }
+
+  .leaderboard__title {
+    letter-spacing: 0.06em;
+  }
+
+  .leaderboard__table {
+    font-size: 0.6rem;
   }
 
   .btn {
