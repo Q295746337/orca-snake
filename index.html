@@ -74,6 +74,10 @@
           <span class="hud__label">等级</span>
           <span id="level" class="hud__value">1</span>
         </div>
+        <div class="hud__card hud__card--difficulty">
+          <span class="hud__label">难度</span>
+          <span id="hud-difficulty" class="hud__value">标准</span>
+        </div>
       </div>
 
       <div class="board-frame">
@@ -82,6 +86,33 @@
           <div id="overlay" class="overlay" role="dialog" aria-labelledby="overlay-title" aria-describedby="overlay-text">
             <h2 id="overlay-title" class="overlay__title">准备下潜</h2>
             <p id="overlay-text" class="overlay__text">方向键、WASD 或触屏滑动控制方向，按空格或点击「开始游戏」潜入深海。</p>
+            <p class="overlay__meta">当前难度：<strong id="overlay-difficulty">标准</strong></p>
+            <fieldset id="difficulty-picker" class="difficulty-picker" aria-label="选择难度">
+              <legend class="difficulty-picker__legend">选择难度</legend>
+              <div class="difficulty-picker__options">
+                <label class="difficulty-option">
+                  <input type="radio" id="difficulty-easy" name="difficulty" value="easy">
+                  <span class="difficulty-option__label">
+                    <span class="difficulty-option__name">轻松</span>
+                    <span class="difficulty-option__meta">190ms 起</span>
+                  </span>
+                </label>
+                <label class="difficulty-option">
+                  <input type="radio" id="difficulty-standard" name="difficulty" value="standard" checked>
+                  <span class="difficulty-option__label">
+                    <span class="difficulty-option__name">标准</span>
+                    <span class="difficulty-option__meta">140ms 起</span>
+                  </span>
+                </label>
+                <label class="difficulty-option">
+                  <input type="radio" id="difficulty-hard" name="difficulty" value="hard">
+                  <span class="difficulty-option__label">
+                    <span class="difficulty-option__name">困难</span>
+                    <span class="difficulty-option__meta">100ms 起</span>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
           </div>
         </div>
       </div>

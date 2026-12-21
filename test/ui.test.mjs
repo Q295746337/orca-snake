@@ -2,11 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  DIFFICULTY_KEY,
+  createDifficultyController,
+  createSoundController,
+  getDifficultyLabel,
+  getOverlayCopy,
+  initUI,
+  readDifficulty,
+  writeDifficulty,
   mapKeyToDirection,
   isInteractiveTarget,
   readHighScore,
   writeHighScore,
-  createSoundController,
 } from '../src/ui.js';
 
 const HIGH_SCORE_KEY = 'orca-snake:high-score';
@@ -31,6 +38,78 @@ function createClosestTarget(tokens) {
       return tokens.some((token) => selector.includes(token)) ? { matched: true } : null;
     },
   };
+}
+
+function createFakeElement(id, tagName = 'div', extra = {}) {
+  const listeners = new Map();
+  const attributes = new Map();
+  const element = {
+    id,
+    tagName,
+    textContent: '',
+    hidden: false,
+    dataset: {},
+    value: '',
+    checked: false,
+    addEventListener(type, listener) {
+      const list = listeners.get(type) ?? [];
+      list.push(listener);
+      listeners.set(type, list);
+    },
+    dispatch(type, event = {}) {
+      for (const listener of listeners.get(type) ?? []) listener(event);
+    },
+    getAttribute(name) {
+      return attributes.has(name) ? attributes.get(name) : null;
+    },
+    setAttribute(name, value) {
+      attributes.set(name, String(value));
+    },
+    closest(selector) {
+      return selector === tagName.toLowerCase() ? element : null;
+    },
+    ...extra,
+  };
+  return element;
+}
+
+function createFakeUiDocument() {
+  const elements = {
+    app: createFakeElement('app'),
+    board: createFakeElement('board', 'canvas', { getContext: () => null }),
+    score: createFakeElement('score', 'span'),
+    'high-score': createFakeElement('high-score', 'span'),
+    level: createFakeElement('level', 'span'),
+    'hud-difficulty': createFakeElement('hud-difficulty', 'span'),
+    overlay: createFakeElement('overlay'),
+    'overlay-title': createFakeElement('overlay-title', 'h2'),
+    'overlay-text': createFakeElement('overlay-text', 'p'),
+    'overlay-difficulty': createFakeElement('overlay-difficulty', 'strong'),
+    'difficulty-picker': createFakeElement('difficulty-picker', 'fieldset'),
+    'difficulty-easy': createFakeElement('difficulty-easy', 'input', { value: 'easy' }),
+    'difficulty-standard': createFakeElement('difficulty-standard', 'input', { value: 'standard' }),
+    'difficulty-hard': createFakeElement('difficulty-hard', 'input', { value: 'hard' }),
+    'btn-start': createFakeElement('btn-start', 'button'),
+    'btn-restart': createFakeElement('btn-restart', 'button'),
+    'btn-sound': createFakeElement('btn-sound', 'button'),
+  };
+  elements['difficulty-standard'].checked = true;
+  const listeners = new Map();
+  const doc = {
+    elements,
+    getElementById(id) {
+      return elements[id] ?? null;
+    },
+    addEventListener(type, listener) {
+      const list = listeners.get(type) ?? [];
+      list.push(listener);
+      listeners.set(type, list);
+    },
+    dispatch(type, event = {}) {
+      for (const listener of listeners.get(type) ?? []) listener(event);
+    },
+  };
+  return doc;
 }
 
 function withGlobalAudioContext(value, run) {
@@ -189,6 +268,193 @@ test('writeHighScore normalizes values, writes the key, and degrades safely', ()
     ),
     88,
   );
+});
+
+test('difficulty helpers round-trip valid ids and fall back to standard for bad data', () => {
+  const storage = createMemoryStorage();
+  assert.equal(readDifficulty(storage), 'standard');
+  assert.equal(readDifficulty(null), 'standard');
+  assert.equal(readDifficulty({}), 'standard');
+
+  for (const difficulty of ['easy', 'standard', 'hard']) {
+    assert.equal(writeDifficulty(storage, difficulty), difficulty);
+    assert.equal(storage.data.get(DIFFICULTY_KEY), difficulty);
+    assert.equal(readDifficulty(storage), difficulty);
+  }
+
+  for (const invalid of ['', 'HARD', 'nightmare', 'easy ', null, undefined, 2, {}, [], Symbol('bad')]) {
+    assert.equal(writeDifficulty(storage, invalid), 'standard');
+    assert.equal(storage.data.get(DIFFICULTY_KEY), 'standard');
+  }
+
+  for (const stored of ['', 'HARD', 'nightmare', null, undefined, Symbol('bad')]) {
+    assert.equal(readDifficulty(createMemoryStorage({ [DIFFICULTY_KEY]: stored })), 'standard');
+  }
+  assert.equal(
+    readDifficulty({
+      getItem() {
+        return Symbol('bad');
+      },
+    }),
+    'standard',
+  );
+});
+
+test('difficulty preference survives storage failures and controller reuse', () => {
+  const changes = [];
+  const storage = createMemoryStorage();
+  const controller = createDifficultyController(storage, (value) => changes.push(value));
+
+  assert.equal(controller.value(), 'standard');
+  assert.equal(controller.select('hard'), 'hard');
+  assert.equal(controller.value(), 'hard');
+  assert.equal(storage.data.get(DIFFICULTY_KEY), 'hard');
+  assert.deepEqual(changes, ['hard']);
+
+  const reloaded = createDifficultyController(storage);
+  assert.equal(reloaded.value(), 'hard');
+
+  storage.setItem(DIFFICULTY_KEY, 'easy');
+  assert.equal(controller.reload(), 'easy');
+  assert.equal(controller.value(), 'easy');
+  assert.equal(controller.select('unknown'), 'standard');
+  assert.equal(storage.data.get(DIFFICULTY_KEY), 'standard');
+
+  const brokenStorage = {
+    getItem() {
+      throw new Error('blocked read');
+    },
+    setItem() {
+      throw new Error('blocked write');
+    },
+  };
+  assert.equal(readDifficulty(brokenStorage), 'standard');
+  assert.equal(writeDifficulty(brokenStorage, 'easy'), 'easy');
+  assert.equal(writeDifficulty(null, 'hard'), 'hard');
+  const fallbackController = createDifficultyController(brokenStorage);
+  assert.equal(fallbackController.value(), 'standard');
+  assert.equal(fallbackController.select('easy'), 'easy');
+  assert.equal(fallbackController.value(), 'easy');
+});
+
+test('difficulty labels and settlement copy include the selected tier', () => {
+  assert.equal(getDifficultyLabel('easy'), '轻松');
+  assert.equal(getDifficultyLabel('standard'), '标准');
+  assert.equal(getDifficultyLabel('hard'), '困难');
+  assert.equal(getDifficultyLabel('unknown'), '标准');
+
+  const over = getOverlayCopy({
+    status: 'over',
+    score: 40,
+    reason: 'self',
+    difficulty: 'hard',
+  });
+  assert.equal(over.title, '搁浅了');
+  assert.match(over.text, /40/);
+  assert.match(over.text, /困难/);
+  assert.match(over.text, /self/);
+
+  const won = getOverlayCopy({
+    status: 'won',
+    score: 120,
+    reason: 'filled',
+    difficulty: 'easy',
+  });
+  assert.equal(won.title, '深海霸主');
+  assert.match(won.text, /轻松/);
+
+  assert.deepEqual(getOverlayCopy({ status: 'paused', difficulty: 'hard' }), {
+    title: '已暂停',
+    text: '按空格或点击继续',
+  });
+  assert.equal(getOverlayCopy({ status: 'idle' }).title, '准备下潜');
+});
+
+test('initUI wires difficulty selection, persistence, HUD, overlay, and Space isolation', () => {
+  const storage = createMemoryStorage({ [DIFFICULTY_KEY]: 'hard' });
+  const frameCallbacks = [];
+  const previousRequestFrame = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (callback) => {
+    frameCallbacks.push(callback);
+    return frameCallbacks.length;
+  };
+
+  try {
+    const doc = createFakeUiDocument();
+    const ui = initUI(doc, storage);
+    const { elements } = doc;
+
+    assert.equal(ui.state().difficulty, 'hard');
+    assert.equal(ui.state().speedMs, 100);
+    assert.equal(elements['difficulty-hard'].checked, true);
+    assert.equal(elements['difficulty-standard'].checked, false);
+    assert.equal(elements['hud-difficulty'].textContent, '困难');
+    assert.equal(elements['overlay-difficulty'].textContent, '困难');
+    assert.equal(elements['difficulty-picker'].hidden, false);
+
+    for (const id of ['difficulty-easy', 'difficulty-standard', 'difficulty-hard']) {
+      elements[id].checked = id === 'difficulty-easy';
+    }
+    elements['difficulty-easy'].dispatch('change', { target: elements['difficulty-easy'] });
+    assert.equal(storage.data.get(DIFFICULTY_KEY), 'easy');
+    assert.equal(ui.state().difficulty, 'easy');
+    assert.equal(ui.state().speedMs, 190);
+    assert.equal(elements['hud-difficulty'].textContent, '轻松');
+    assert.equal(elements['overlay-difficulty'].textContent, '轻松');
+
+    elements['btn-start'].dispatch('click');
+    assert.equal(ui.state().status, 'running');
+    assert.equal(elements.overlay.hidden, true);
+    assert.equal(elements['difficulty-picker'].hidden, true);
+
+    let prevented = false;
+    doc.dispatch('keydown', {
+      key: ' ',
+      code: 'Space',
+      target: elements['btn-sound'],
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      repeat: false,
+      preventDefault() {
+        prevented = true;
+      },
+    });
+    assert.equal(prevented, false);
+    assert.equal(ui.state().status, 'running', 'focused controls must handle their own Space key');
+
+    elements['btn-start'].dispatch('click');
+    assert.equal(ui.state().status, 'paused');
+    assert.equal(elements.overlay.hidden, false);
+    assert.equal(elements['difficulty-picker'].hidden, true);
+    assert.equal(elements['overlay-title'].textContent, '已暂停');
+    assert.equal(elements['overlay-difficulty'].textContent, '轻松');
+
+    ui.state().status = 'over';
+    ui.state().reason = 'wall';
+    ui.state().score = 40;
+    const frame = frameCallbacks.shift();
+    assert.equal(typeof frame, 'function');
+    frame(16);
+    assert.match(elements['overlay-text'].textContent, /本局得分：40/);
+    assert.match(elements['overlay-text'].textContent, /难度：轻松/);
+    assert.equal(elements['overlay-difficulty'].textContent, '轻松');
+
+    elements['btn-restart'].dispatch('click');
+    assert.equal(ui.state().status, 'running');
+    assert.equal(ui.state().difficulty, 'easy');
+    assert.equal(ui.state().speedMs, 190);
+    assert.equal(elements['hud-difficulty'].textContent, '轻松');
+
+    const reloadedDoc = createFakeUiDocument();
+    const reloadedUi = initUI(reloadedDoc, storage);
+    assert.equal(reloadedUi.state().difficulty, 'easy');
+    assert.equal(reloadedDoc.elements['difficulty-easy'].checked, true);
+    assert.equal(reloadedDoc.elements['hud-difficulty'].textContent, '轻松');
+  } finally {
+    if (previousRequestFrame === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = previousRequestFrame;
+  }
 });
 
 test('sound controller defaults on and persists on/off toggles', () => {

@@ -50,6 +50,45 @@ test('engine exports the contracted API', () => {
   assert.equal(engine.MIN_SPEED_MS, 70);
 });
 
+test('difficulty profiles control speed, reach their floors, and fall back to standard', () => {
+  assert.deepEqual(engine.DIFFICULTIES, {
+    easy: { label: '轻松', baseSpeedMs: 190, minSpeedMs: 95, speedStepMs: 4 },
+    standard: { label: '标准', baseSpeedMs: 140, minSpeedMs: 70, speedStepMs: 4 },
+    hard: { label: '困难', baseSpeedMs: 100, minSpeedMs: 50, speedStepMs: 3 },
+  });
+
+  for (const [difficulty, profile] of Object.entries(engine.DIFFICULTIES)) {
+    const state = engine.createGame({
+      cols: 80,
+      rows: 4,
+      startLength: 1,
+      difficulty,
+      rng: () => 0,
+    });
+    assert.equal(state.difficulty, difficulty);
+    assert.equal(state.speedMs, profile.baseSpeedMs);
+    engine.startGame(state);
+
+    for (let eaten = 1; eaten <= 30; eaten += 1) {
+      state.food = { x: state.snake[0].x + 1, y: state.snake[0].y };
+      engine.step(state);
+      assert.equal(
+        state.speedMs,
+        Math.max(profile.minSpeedMs, profile.baseSpeedMs - eaten * profile.speedStepMs),
+      );
+    }
+    assert.equal(state.speedMs, profile.minSpeedMs);
+  }
+
+  for (const invalid of [undefined, null, '', 'turbo', 2]) {
+    const state = engine.createGame({ difficulty: invalid, rng: () => 0 });
+    assert.equal(state.difficulty, 'standard');
+    assert.equal(state.speedMs, 140);
+  }
+  assert.equal(engine.normalizeDifficulty('easy'), 'easy');
+  assert.equal(engine.normalizeDifficulty('bogus'), 'standard');
+});
+
 test('new game starts idle, centered, facing right, with food off the snake', () => {
   const state = engine.createGame({ rng: () => 0 });
   assert.equal(state.status, 'idle');
@@ -241,6 +280,103 @@ test('ui helpers map keys and persist high scores and sound safely', () => {
   const brokenSound = ui.createSoundController(null);
   brokenSound.playFood();
   brokenSound.playOver();
+});
+
+test('ui helpers persist difficulty, label settlement copy, and degrade without storage', () => {
+  const memory = new Map();
+  const storage = {
+    getItem: (key) => (memory.has(key) ? memory.get(key) : null),
+    setItem: (key, value) => memory.set(key, String(value)),
+  };
+
+  assert.equal(ui.DIFFICULTY_KEY, 'orca-snake:difficulty');
+  assert.equal(ui.readDifficulty(storage), 'standard');
+  assert.equal(ui.writeDifficulty(storage, 'easy'), 'easy');
+  assert.equal(memory.get('orca-snake:difficulty'), 'easy');
+  assert.equal(ui.readDifficulty(storage), 'easy');
+  assert.equal(ui.writeDifficulty(storage, 'hard'), 'hard');
+  assert.equal(ui.readDifficulty(storage), 'hard');
+
+  memory.set('orca-snake:difficulty', 'nightmare');
+  assert.equal(ui.readDifficulty(storage), 'standard');
+  assert.equal(ui.writeDifficulty(storage, 'nightmare'), 'standard');
+  assert.equal(memory.get('orca-snake:difficulty'), 'standard');
+
+  assert.equal(ui.readDifficulty(null), 'standard');
+  assert.equal(ui.writeDifficulty(null, 'hard'), 'hard');
+  const brokenStorage = {
+    getItem() {
+      throw new Error('blocked read');
+    },
+    setItem() {
+      throw new Error('blocked write');
+    },
+  };
+  assert.equal(ui.readDifficulty(brokenStorage), 'standard');
+  assert.equal(ui.writeDifficulty(brokenStorage, 'easy'), 'easy');
+
+  const controller = ui.createDifficultyController(storage);
+  assert.equal(controller.value(), 'standard');
+  assert.equal(controller.select('hard'), 'hard');
+  assert.equal(memory.get('orca-snake:difficulty'), 'hard');
+  assert.equal(ui.createDifficultyController(storage).value(), 'hard');
+
+  assert.equal(ui.getDifficultyLabel('easy'), '轻松');
+  assert.equal(ui.getDifficultyLabel('hard'), '困难');
+  const overCopy = ui.getOverlayCopy({
+    status: 'over',
+    score: 30,
+    reason: 'wall',
+    difficulty: 'hard',
+  });
+  assert.match(overCopy.text, /难度：困难/);
+  assert.match(overCopy.text, /wall/);
+  assert.match(
+    ui.getOverlayCopy({ status: 'won', score: 90, reason: 'filled', difficulty: 'easy' }).text,
+    /难度：轻松/,
+  );
+});
+
+test('index.html exposes accessible difficulty controls and both difficulty readouts', async () => {
+  const html = await readFile(resolve(ROOT, 'index.html'), 'utf8');
+  const css = await readFile(resolve(ROOT, 'src/style.css'), 'utf8');
+
+  for (const id of [
+    'difficulty-picker',
+    'difficulty-easy',
+    'difficulty-standard',
+    'difficulty-hard',
+    'hud-difficulty',
+    'overlay-difficulty',
+  ]) {
+    assert.equal((html.match(new RegExp(`\\bid=["']${id}["']`, 'g')) ?? []).length, 1);
+  }
+
+  const radios = [...html.matchAll(/<input\b[^>]*\btype=["']radio["'][^>]*>/gi)].map(
+    (match) => match[0],
+  );
+  assert.equal(radios.length, 3);
+  for (const radio of radios) {
+    assert.match(radio, /\bname=["']difficulty["']/);
+    const value = radio.match(/\bvalue=["']([^"']+)["']/)?.[1];
+    assert.ok(['easy', 'standard', 'hard'].includes(value));
+    assert.match(html, new RegExp(`<label[^>]*>[\\s\\S]*?${radio}[\\s\\S]*?<\\/label>`, 'i'));
+  }
+  assert.equal(radios.filter((radio) => /\bchecked\b/.test(radio)).length, 1);
+  assert.match(radios.find((radio) => /\bchecked\b/.test(radio)), /\bvalue=["']standard["']/);
+
+  const overlayStart = html.search(/<div\b[^>]*\bid=["']overlay["']/);
+  const controlsStart = html.indexOf('<div class="controls"');
+  assert.ok(overlayStart >= 0 && controlsStart > overlayStart);
+  assert.match(html.slice(overlayStart, controlsStart), /id=["']difficulty-picker["']/);
+  assert.match(html, /id=["']hud-difficulty["'][^>]*>标准</);
+  assert.match(html, /id=["']overlay-difficulty["'][^>]*>标准</);
+
+  assert.match(
+    css,
+    /\.difficulty-option input:focus-visible\s*\+\s*\.difficulty-option__label\s*\{[^}]*outline\s*:/,
+  );
+  assert.match(css, /@media\s*\([^)]*max-width\s*:\s*640px[^)]*\)/);
 });
 
 test('index.html carries every contracted hook exactly once', async () => {

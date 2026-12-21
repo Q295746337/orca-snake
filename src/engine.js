@@ -1,8 +1,28 @@
 export const GRID_COLS = 20;
 export const GRID_ROWS = 20;
-export const BASE_SPEED_MS = 140;
-export const MIN_SPEED_MS = 70;
-export const SPEED_STEP_MS = 4;
+export const DIFFICULTIES = Object.freeze({
+  easy: Object.freeze({
+    label: '轻松',
+    baseSpeedMs: 190,
+    minSpeedMs: 95,
+    speedStepMs: 4,
+  }),
+  standard: Object.freeze({
+    label: '标准',
+    baseSpeedMs: 140,
+    minSpeedMs: 70,
+    speedStepMs: 4,
+  }),
+  hard: Object.freeze({
+    label: '困难',
+    baseSpeedMs: 100,
+    minSpeedMs: 50,
+    speedStepMs: 3,
+  }),
+});
+export const BASE_SPEED_MS = DIFFICULTIES.standard.baseSpeedMs;
+export const MIN_SPEED_MS = DIFFICULTIES.standard.minSpeedMs;
+export const SPEED_STEP_MS = DIFFICULTIES.standard.speedStepMs;
 export const LEVEL_EVERY = 5;
 export const SCORE_PER_FOOD = 10;
 export const DIRECTIONS = Object.freeze({
@@ -26,6 +46,10 @@ function cellKey(x, y) {
 function normalizeCellCount(value, fallback) {
   if (!Number.isFinite(value)) return fallback;
   return Math.max(1, Math.floor(value));
+}
+
+export function normalizeDifficulty(value) {
+  return value === 'easy' || value === 'standard' || value === 'hard' ? value : 'standard';
 }
 
 function createInitialSnake(cols, rows, startLength) {
@@ -74,10 +98,13 @@ export function createGame(options = {}) {
     rows: rawRows = GRID_ROWS,
     rng = Math.random,
     startLength: rawStartLength = 3,
+    difficulty: rawDifficulty,
   } = options;
   const cols = normalizeCellCount(rawCols, GRID_COLS);
   const rows = normalizeCellCount(rawRows, GRID_ROWS);
   const startLength = normalizeCellCount(rawStartLength, 3);
+  const difficulty = normalizeDifficulty(rawDifficulty);
+  const difficultyConfig = DIFFICULTIES[difficulty];
   const snake = createInitialSnake(cols, rows, startLength);
 
   const state = {
@@ -91,7 +118,8 @@ export function createGame(options = {}) {
     score: 0,
     foodEaten: 0,
     level: 1,
-    speedMs: BASE_SPEED_MS,
+    difficulty,
+    speedMs: difficultyConfig.baseSpeedMs,
     status: 'idle',
     reason: null,
   };
@@ -165,12 +193,13 @@ function hitsSnake(state, cell, eating) {
 }
 
 function growAndPlaceFood(state) {
+  const difficultyConfig = DIFFICULTIES[normalizeDifficulty(state.difficulty)];
   state.score += SCORE_PER_FOOD;
   state.foodEaten += 1;
   state.level = 1 + Math.floor(state.foodEaten / LEVEL_EVERY);
   state.speedMs = Math.max(
-    MIN_SPEED_MS,
-    BASE_SPEED_MS - state.foodEaten * SPEED_STEP_MS,
+    difficultyConfig.minSpeedMs,
+    difficultyConfig.baseSpeedMs - state.foodEaten * difficultyConfig.speedStepMs,
   );
 
   if (!placeFood(state)) {

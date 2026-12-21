@@ -8,10 +8,13 @@ import {
   step,
   GRID_COLS,
   GRID_ROWS,
+  DIFFICULTIES,
+  normalizeDifficulty,
 } from './engine.js';
 
 const HIGH_SCORE_KEY = 'orca-snake:high-score';
 const SOUND_KEY = 'orca-snake:sound';
+export const DIFFICULTY_KEY = 'orca-snake:difficulty';
 const SWIPE_THRESHOLD = 24;
 const MAX_FRAME_DELTA = 250;
 const MAX_STEPS_PER_FRAME = 64;
@@ -64,6 +67,33 @@ const START_BUTTON_LABELS = Object.freeze({
   over: '再来一局',
   won: '再来一局',
 });
+
+export function getDifficultyLabel(value) {
+  return DIFFICULTIES[normalizeDifficulty(value)].label;
+}
+
+export function getOverlayCopy(current) {
+  const difficultyLabel = getDifficultyLabel(current?.difficulty);
+  if (current?.status === 'over') {
+    const reasonText =
+      current.reason === 'self'
+        ? '咬到了自己（self）'
+        : current.reason === 'wall'
+          ? '撞墙（wall）'
+          : `原因：${current.reason ?? '未知'}`;
+    return {
+      title: OVERLAY_COPY.over.title,
+      text: `本局得分：${current.score} · 难度：${difficultyLabel} · ${reasonText}`,
+    };
+  }
+  if (current?.status === 'won') {
+    return {
+      title: OVERLAY_COPY.won.title,
+      text: `${OVERLAY_COPY.won.text} · 难度：${difficultyLabel}`,
+    };
+  }
+  return OVERLAY_COPY[current?.status] || OVERLAY_COPY.idle;
+}
 
 export function mapKeyToDirection(key) {
   if (typeof key !== 'string') return null;
@@ -137,6 +167,48 @@ export function writeHighScore(storage, value) {
     return normalized;
   }
   return normalized;
+}
+
+export function readDifficulty(storage) {
+  try {
+    if (!storage || typeof storage.getItem !== 'function') return 'standard';
+    return normalizeDifficulty(storage.getItem(DIFFICULTY_KEY));
+  } catch {
+    return 'standard';
+  }
+}
+
+export function writeDifficulty(storage, value) {
+  const normalized = normalizeDifficulty(value);
+  try {
+    if (storage && typeof storage.setItem === 'function') {
+      storage.setItem(DIFFICULTY_KEY, normalized);
+    }
+  } catch {
+    return normalized;
+  }
+  return normalized;
+}
+
+export function createDifficultyController(storage, onChange) {
+  let selected = readDifficulty(storage);
+  const notify = typeof onChange === 'function' ? onChange : null;
+
+  return {
+    value() {
+      return selected;
+    },
+    select(value) {
+      const normalized = writeDifficulty(storage, value);
+      selected = normalized;
+      if (notify) notify(selected);
+      return selected;
+    },
+    reload() {
+      selected = readDifficulty(storage);
+      return selected;
+    },
+  };
 }
 
 function playTone(context, options) {
@@ -443,8 +515,7 @@ function setText(element, value) {
   if (element && element.textContent !== value) element.textContent = value;
 }
 
-function initUI() {
-  const doc = globalThis.document;
+export function initUI(doc = globalThis.document, storageOverride) {
   if (!doc) return null;
 
   const app = doc.getElementById('app');
@@ -455,33 +526,46 @@ function initUI() {
   const scoreEl = doc.getElementById('score');
   const highScoreEl = doc.getElementById('high-score');
   const levelEl = doc.getElementById('level');
+  const difficultyEl = doc.getElementById('hud-difficulty');
   const overlayEl = doc.getElementById('overlay');
   const overlayTitleEl = doc.getElementById('overlay-title');
   const overlayTextEl = doc.getElementById('overlay-text');
+  const overlayDifficultyEl = doc.getElementById('overlay-difficulty');
+  const difficultyPicker = doc.getElementById('difficulty-picker');
+  const difficultyInputs = [
+    doc.getElementById('difficulty-easy'),
+    doc.getElementById('difficulty-standard'),
+    doc.getElementById('difficulty-hard'),
+  ].filter(Boolean);
   const btnStart = doc.getElementById('btn-start');
   const btnRestart = doc.getElementById('btn-restart');
   const btnSound = doc.getElementById('btn-sound');
 
-  const storage = safeBrowserStorage();
+  const storage = storageOverride === undefined ? safeBrowserStorage() : storageOverride;
   const sound = createSoundController(storage);
-  let state = createGame();
   let highScore = readHighScore(storage);
   let accumulator = 0;
   let lastTimestamp = null;
   let swipeStart = null;
 
-  function overlayCopy(current) {
-    if (current.status === 'over') {
-      const reasonText =
-        current.reason === 'self'
-          ? '咬到了自己（self）'
-          : current.reason === 'wall'
-            ? '撞墙（wall）'
-            : `原因：${current.reason ?? '未知'}`;
-      return { title: OVERLAY_COPY.over.title, text: `本局得分：${current.score} · ${reasonText}` };
+  function syncDifficultyInputs(selected) {
+    for (const input of difficultyInputs) {
+      input.checked = input.value === selected;
     }
-    return OVERLAY_COPY[current.status] || OVERLAY_COPY.idle;
   }
+
+  const difficulty = createDifficultyController(storage, (selected) => {
+    syncDifficultyInputs(selected);
+    if (state && state.status === 'idle') {
+      state = createGame({ difficulty: selected });
+      accumulator = 0;
+      lastTimestamp = null;
+    }
+    syncDom();
+    render();
+  });
+  let state = createGame({ difficulty: difficulty.value() });
+  syncDifficultyInputs(difficulty.value());
 
   function syncDom() {
     if (app.dataset && app.dataset.status !== state.status) {
@@ -494,10 +578,14 @@ function initUI() {
     setText(scoreEl, String(state.score));
     setText(highScoreEl, String(highScore));
     setText(levelEl, String(state.level));
+    const difficultyLabel = getDifficultyLabel(state.difficulty);
+    setText(difficultyEl, difficultyLabel);
+    setText(overlayDifficultyEl, difficultyLabel);
     setText(btnStart, START_BUTTON_LABELS[state.status] || START_BUTTON_LABELS.idle);
 
     if (overlayEl) overlayEl.hidden = state.status === 'running';
-    const copy = overlayCopy(state);
+    if (difficultyPicker) difficultyPicker.hidden = state.status !== 'idle';
+    const copy = getOverlayCopy(state);
     setText(overlayTitleEl, copy.title);
     setText(overlayTextEl, copy.text);
 
@@ -525,13 +613,14 @@ function initUI() {
 
   function primaryAction() {
     if (state.status === 'idle') {
+      state = createGame({ difficulty: difficulty.value() });
       startGame(state);
     } else if (state.status === 'running') {
       pauseGame(state);
     } else if (state.status === 'paused') {
       resumeGame(state);
     } else {
-      state = createGame();
+      state = createGame({ difficulty: difficulty.value() });
       startGame(state);
     }
     accumulator = 0;
@@ -541,7 +630,7 @@ function initUI() {
   }
 
   function restartGame() {
-    state = createGame();
+    state = createGame({ difficulty: difficulty.value() });
     startGame(state);
     accumulator = 0;
     lastTimestamp = null;
@@ -608,6 +697,11 @@ function initUI() {
 
   if (btnStart) btnStart.addEventListener('click', primaryAction);
   if (btnRestart) btnRestart.addEventListener('click', restartGame);
+  for (const input of difficultyInputs) {
+    input.addEventListener('change', () => {
+      if (input.checked) difficulty.select(input.value);
+    });
+  }
   if (btnSound) {
     btnSound.addEventListener('click', () => {
       sound.toggle();

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BASE_SPEED_MS,
+  DIFFICULTIES,
   DIRECTIONS,
   GRID_COLS,
   GRID_ROWS,
@@ -10,6 +11,7 @@ import {
   SCORE_PER_FOOD,
   SPEED_STEP_MS,
   createGame,
+  normalizeDifficulty,
   pauseGame,
   resumeGame,
   setDirection,
@@ -54,6 +56,80 @@ test('exports the contracted constants', () => {
     left: { x: -1, y: 0 },
     right: { x: 1, y: 0 },
   });
+});
+
+test('exports the three contracted difficulty profiles', () => {
+  assert.deepEqual(DIFFICULTIES, {
+    easy: {
+      label: '轻松',
+      baseSpeedMs: 190,
+      minSpeedMs: 95,
+      speedStepMs: 4,
+    },
+    standard: {
+      label: '标准',
+      baseSpeedMs: 140,
+      minSpeedMs: 70,
+      speedStepMs: 4,
+    },
+    hard: {
+      label: '困难',
+      baseSpeedMs: 100,
+      minSpeedMs: 50,
+      speedStepMs: 3,
+    },
+  });
+  assert.ok(Object.isFrozen(DIFFICULTIES));
+  for (const profile of Object.values(DIFFICULTIES)) {
+    assert.ok(Object.isFrozen(profile));
+  }
+});
+
+test('createGame records valid difficulty and falls back to standard', () => {
+  for (const [difficulty, profile] of Object.entries(DIFFICULTIES)) {
+    const state = createGame({ difficulty, rng: () => 0 });
+    assert.equal(state.difficulty, difficulty);
+    assert.equal(state.speedMs, profile.baseSpeedMs);
+  }
+
+  for (const invalid of [undefined, null, '', 'EASY', 'nightmare', 1, {}, new String('hard')]) {
+    const state = createGame({ difficulty: invalid, rng: () => 0 });
+    assert.equal(state.difficulty, 'standard');
+    assert.equal(state.speedMs, DIFFICULTIES.standard.baseSpeedMs);
+  }
+
+  assert.equal(createGame({ rng: () => 0 }).difficulty, 'standard');
+  assert.equal(normalizeDifficulty('easy'), 'easy');
+  assert.equal(normalizeDifficulty('standard'), 'standard');
+  assert.equal(normalizeDifficulty('hard'), 'hard');
+  assert.equal(normalizeDifficulty('impossible'), 'standard');
+});
+
+test('each difficulty uses its own speed step and minimum speed', () => {
+  for (const [difficulty, profile] of Object.entries(DIFFICULTIES)) {
+    const state = createGame({
+      cols: 120,
+      rows: 4,
+      startLength: 1,
+      difficulty,
+      rng: () => 0,
+    });
+    startGame(state);
+
+    for (let eaten = 1; eaten <= 50; eaten += 1) {
+      state.food = { x: state.snake[0].x + 1, y: state.snake[0].y };
+      step(state);
+      assert.equal(state.status, 'running');
+      assert.equal(
+        state.speedMs,
+        Math.max(profile.minSpeedMs, profile.baseSpeedMs - eaten * profile.speedStepMs),
+        `${difficulty} speed after ${eaten} foods`,
+      );
+    }
+
+    assert.equal(state.speedMs, profile.minSpeedMs, `${difficulty} should reach its speed floor`);
+    assert.equal(state.level, 11);
+  }
 });
 
 test('createGame builds the contracted idle state with a centered snake', () => {
