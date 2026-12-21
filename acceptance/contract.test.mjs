@@ -231,9 +231,11 @@ test('ui helpers map keys and persist high scores and sound safely', () => {
   const sound = ui.createSoundController(storage);
   assert.equal(typeof sound.enabled(), 'boolean');
   const initial = sound.enabled();
-  assert.equal(sound.toggle(), !initial);
-  assert.equal(memory.get('orca-snake:sound'), String(!initial));
+  const toggled = sound.toggle();
+  assert.equal(toggled, !initial);
+  assert.equal(memory.get('orca-snake:sound'), toggled ? 'on' : 'off');
   assert.equal(sound.toggle(), initial);
+  assert.equal(memory.get('orca-snake:sound'), initial ? 'on' : 'off');
   sound.playFood();
   sound.playOver();
   const brokenSound = ui.createSoundController(null);
