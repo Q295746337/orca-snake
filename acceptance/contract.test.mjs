@@ -301,6 +301,19 @@ test('static server serves the app and blocks path traversal', async () => {
 
     const missing = await fetch(`http://127.0.0.1:${port}/nope.txt`);
     assert.equal(missing.status, 404);
+
+    const dotGitConfig = await fetch(`http://127.0.0.1:${port}/.git/config`);
+    assert.equal(dotGitConfig.status, 404);
+    assert.doesNotMatch(await dotGitConfig.text(), /\[core\]|worktree/i);
+
+    const dotGitDir = await fetch(`http://127.0.0.1:${port}/.git`);
+    assert.equal(dotGitDir.status, 404);
+
+    for (const payload of ['..%2f..%2fpackage.json', '..%5c..%5cpackage.json']) {
+      const traversal = await fetch(`http://127.0.0.1:${port}/${payload}`);
+      assert.equal(traversal.status, 404, `traversal payload ${payload} must be blocked`);
+      assert.doesNotMatch(await traversal.text(), /orca-snake/i);
+    }
   } finally {
     child.kill();
   }

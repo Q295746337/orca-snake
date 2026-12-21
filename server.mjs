@@ -29,8 +29,14 @@ function resolveRequestPath(urlPath) {
   if (decoded === '/' || decoded === '') {
     decoded = '/index.html';
   }
+  if (decoded.includes('\0')) {
+    return null;
+  }
+  if (decoded.split(/[\\/]/).some((segment) => segment.startsWith('.'))) {
+    return null;
+  }
   const candidate = resolve(ROOT, normalize(join('.', decoded)));
-  if (candidate !== ROOT && !candidate.startsWith(ROOT + sep)) {
+  if (candidate === ROOT || !candidate.startsWith(ROOT + sep)) {
     return null;
   }
   return candidate;
@@ -44,8 +50,8 @@ const server = createServer(async (req, res) => {
   }
   const target = resolveRequestPath(req.url ?? '/');
   if (!target) {
-    res.writeHead(400, { 'Content-Type': MIME['.txt'] });
-    res.end('Bad Request');
+    res.writeHead(404, { 'Content-Type': MIME['.txt'] });
+    res.end('Not Found');
     return;
   }
   try {
