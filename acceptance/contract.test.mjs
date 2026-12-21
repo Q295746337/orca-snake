@@ -126,12 +126,14 @@ test('eating grows the snake, scores, and speeds up', () => {
 });
 
 test('tiny board: filling every cell wins the game', () => {
-  const state = engine.createGame({ cols: 2, rows: 2, startLength: 2, rng: () => 0 });
+  let rngCalls = 0;
+  const rng = () => (rngCalls++ === 0 ? 0.75 : 0);
+  const state = engine.createGame({ cols: 2, rows: 2, startLength: 2, rng });
   assert.deepEqual(state.snake, [
     { x: 1, y: 1 },
     { x: 0, y: 1 },
   ]);
-  assert.deepEqual(state.food, { x: 0, y: 0 });
+  assert.deepEqual(state.food, { x: 1, y: 0 });
   engine.startGame(state);
   assert.equal(engine.setDirection(state, 'up'), true);
   engine.step(state);
